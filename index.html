@@ -1,0 +1,2438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>网格战争</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f0f1a;color:#ddd;font-family:Consolas,monospace;display:flex;height:100vh;overflow:hidden;font-size:12px}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#top{background:#1a1a2e;padding:4px 8px;display:flex;gap:10px;align-items:center;border-bottom:1px solid #333;flex-wrap:wrap;font-size:12px}
+#canvas-wrap{flex:1;overflow:hidden;background:#080812;position:relative}
+canvas{position:absolute;left:0;top:0;cursor:grab}
+#side{width:300px;background:#16213e;padding:6px;overflow-y:auto;border-left:1px solid #333;flex-shrink:0}
+h3{margin:6px 0 3px;color:#8cf;font-size:11px;border-bottom:1px solid #2a3a5a;padding-bottom:1px}
+button{background:#2a2a4a;color:#ddd;border:1px solid #444;padding:2px 6px;cursor:pointer;font-family:inherit;font-size:10px;border-radius:2px}
+button:hover:not(:disabled){background:#3a3a5a}
+button:disabled{opacity:.3;cursor:default}
+button.active{background:#4a6a9a;border-color:#8cf}
+.bld-btn{display:flex;justify-content:space-between;width:100%;margin:1px 0;text-align:left}
+.row{display:flex;justify-content:space-between;padding:1px 0;font-size:10px}
+.log{font-size:9px;max-height:70px;overflow-y:auto;background:#0a0a15;padding:3px;border:1px solid #2a2a4a;line-height:1.3}
+.hint{color:#888;font-size:9px}
+#popup{position:absolute;background:#1a2a4a;border:2px solid #6af;border-radius:5px;padding:6px 8px;font-size:10px;color:#ddf;box-shadow:0 2px 12px #000a;z-index:200;min-width:140px}
+#popup button{width:100%;margin-top:3px}
+#chatbox{height:80px;overflow-y:auto;background:#0a0a15;padding:3px;border:1px solid #2a2a4a;font-size:10px;line-height:1.3}
+#chat-in{width:100%;background:#0a0a15;color:#ddd;border:1px solid #444;font-family:inherit;font-size:10px;padding:2px;margin-top:3px}
+#lobby{position:fixed;inset:0;background:#0f0f1af2;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:500;gap:14px}
+#lobby h1{color:#8cf;margin:0 0 8px;font-size:24px;letter-spacing:2px}
+#lobby button{font-size:13px;padding:8px 22px;min-width:200px}
+#lobby input{background:#0a0a15;color:#ddd;border:1px solid #444;font-family:inherit;font-size:12px;padding:4px 8px}
+#lobby .lobby-row{display:flex;gap:8px;align-items:center}
+#lobby .hint{color:#888;font-size:11px;max-width:340px;text-align:center;line-height:1.5}
+#legend{position:absolute;right:8px;bottom:8px;background:#0f0f1acc;border:1px solid #444;border-radius:4px;padding:6px 8px;font-size:10px;color:#ddd;z-index:100;line-height:1.5}
+#legend .lg-row{display:flex;align-items:center;gap:6px}
+#legend .lg-dot{width:12px;height:12px;border-radius:2px;display:inline-block}
+#tutorial{display:none;position:fixed;inset:0;background:#0f0f1af5;z-index:600;overflow-y:auto;padding:30px}
+#tutorial .tbox{max-width:680px;margin:0 auto;font-size:13px;line-height:1.8}
+</style>
+</head>
+<body>
+<div id="main">
+  <div id="top">
+    <span>时间 <b id="time-display">1月1日</b></span>
+    <span>视角: <select id="view-player" style="background:#2a2a4a;color:#ddd;border:1px solid #444;font-family:inherit;font-size:11px"></select></span>
+    <span id="status">—</span>
+    <span style="flex:1"></span>
+    <button id="btn-map">地图</button>
+    <button id="btn-center">居中</button>
+    <button id="btn-new">新游戏</button>
+    <select id="map-mode" style="background:#2a2a4a;color:#ddd;border:1px solid #444;font-family:inherit;font-size:11px;padding:1px">
+      <option value="random">随机地图</option>
+      <option value="fixed">固定地图</option>
+    </select>
+  </div>
+  <div id="canvas-wrap"><canvas id="canvas"></canvas><div id="popup" style="display:none"></div><div id="legend"></div></div>
+</div>
+<div id="side">
+  <h3>资源</h3><div id="res-panel"></div>
+  <h3>选中格</h3><div id="cell-panel" class="hint">点击格子查看</div>
+  <h3>建造</h3><div id="build-panel"></div>
+  <h3>单位</h3><div id="unit-panel"></div>
+  <h3>研究</h3><div id="research-panel"></div>
+  <h3>研究所设施</h3><div id="facility-panel"></div>
+  <h3>技能树</h3><div id="skills-panel"></div>
+  <h3>外交</h3><div id="diplomacy-panel"></div>
+  <h3>交易</h3><div id="trade-panel"></div>
+  <h3>仓库</h3><div id="warehouse-panel" class="hint">点击己方仓库查看存储</div>
+  <h3>聊天</h3><div id="chatbox"></div><input id="chat-in" placeholder="回车发送，/w 名字 私聊">
+  <h3>日志</h3><div id="log"></div>
+</div>
+<div id="lobby">
+  <h1>网格战争</h1>
+  <button id="lobby-single">单机游戏（1 人 vs 2 AI + 交易国）</button>
+  <button id="lobby-tutorial">新手教程</button>
+  <div class="lobby-row"><button id="lobby-host">创建房间（主机）</button></div>
+  <div class="lobby-row">
+    <select id="lobby-difficulty" style="background:#2a2a4a;color:#ddd;border:1px solid #444;font-family:inherit;font-size:11px;padding:2px">
+      <option value="normal">普通</option>
+      <option value="hard">困难（敌人+30攻）</option>
+      <option value="extreme">炼狱（全词条）</option>
+    </select>
+  </div>
+  <div class="lobby-row">
+    <input id="lobby-addr" placeholder="主机地址，如 http://192.168.1.5:8080" style="width:240px">
+    <input id="lobby-slot" type="number" min="1" max="3" value="1" style="width:44px">
+    <button id="lobby-join">加入房间</button>
+  </div>
+  <div class="hint">主机点"创建房间"后，把地址和编号（1/2/3）告诉其他玩家。<br>联机模式为 4 个真人槽位，没有 AI 国家，也没有交易国。</div>
+</div>
+<div id="tutorial"><div class="tbox">
+  <h2 style="color:#8cf">网格战争 · 新手指南</h2>
+  <h3 style="color:#8cf">目标</h3><p>消灭或占领所有对手的都城。地图 64×48，时间连续流逝（1 现实秒 ≈ 10 游戏分钟），时间按"月/日"显示。</p>
+  <h3 style="color:#8cf">操作</h3><p>鼠标拖动平移、滚轮缩放；点格子看信息，点己方单位出弹窗；弹窗里选"移动/攻击/升级"；右侧面板建造、研究、开技能。</p>
+  <h3 style="color:#8cf">都城</h3><p>开局你拥有一个【都城】（不可建造）。都城有等级和经验，通过战斗/建造获得经验。都城被摧毁/占领则失败。点击都城可查看国家信息并升级。</p>
+  <h3 style="color:#8cf">经济</h3><p>· 采集建筑（农田/伐木场/矿场/石油井/铀矿）必须通过【仓库】连通才产出。<br>· 矿在地下，未探明前看不到；花 20 金派探矿（30 分钟），探明后可见"富/普通/贫"，但**剩余储量不可见**。<br>· 矿采完后留下【矿坑】（小/中/大），会缓慢回填。矿坑只能建【矿机】或【防空洞】。<br>· 领土自动产生税收，领土越多税越多。<br>· 沿海格可建【渔网】捕捞水格鱼群（显示"多/一般/少"，具体数量看不到）。</p>
+  <h3 style="color:#8cf">军事</h3><p>· 兵营驻扎、军工厂生产单位（需要图纸）。<br>· 单位消耗食物，短缺掉攻击力。<br>· 攻击消耗子弹/炮弹。<br>· 单位升级 +2 攻 +1 防 +5 HP。<br>· 科技水平影响研究速度，通过建【学校】提升。</p>
+  <h3 style="color:#8cf">研究</h3><p>· 必须先建【研究所】才能研究。<br>· 研究所分低/中/高三级，能研究的图纸等级不同。<br>· 分阶段研究，每阶段可能失败；额外投入可降失败率。<br>· 图纸研究一次永久解锁。</p>
+  <h3 style="color:#8cf">卡牌与指挥点</h3><p>· 每隔一段时间抽 1 张牌（手牌上限 5），抽牌很慢。<br>· 出牌消耗指挥点，指挥点恢复很慢。</p>
+  <h3 style="color:#8cf">联机</h3><p>· 主机创建房间，其他玩家填主机地址 + 编号（1/2/3）加入。<br>· 主机必须保持浏览器打开。</p>
+  <button onclick="document.getElementById('tutorial').style.display='none';document.getElementById('lobby').style.display='flex'" style="margin-top:20px">返回主界面</button>
+</div></div>
+
+<script>
+// ========== 常量 ==========
+const W=64,H=48,CELL=20;
+const SEC_PER_MIN=0.1;         // 1 现实秒 = 10 游戏分钟（调慢）
+const T0=8*60;
+const DAY_MIN=1440;            // 1 天 = 1440 游戏分钟
+const MONTH_DAYS=30;
+const PLAYER_COLORS=['#4a9eff','#ff5544','#44dd66','#ddaa44'];
+const PLAYER_NAMES=['你','赤国','绿国','商国'];
+
+const MINERALS={
+  iron:    {name:'铁',   color:'#a86', mult:{rich:1.5,normal:1,poor:0.5}},
+  carbon:  {name:'碳',   color:'#555', mult:{rich:1.5,normal:1,poor:0.5}},
+  oil:     {name:'石油', color:'#222', mult:{rich:1.5,normal:1,poor:0.5}},
+  rare:    {name:'稀土', color:'#c8f', mult:{rich:1.5,normal:1,poor:0.5}},
+  uranium: {name:'铀',   color:'#8f4', mult:{rich:1.5,normal:1,poor:0.5}},
+};
+
+const BIOMES={
+  wasteland:{name:'荒地', color:'rgba(80,70,60,0.55)', defBonus:0, impassable:false, foodMult:0.5, woodMult:0.3, buildable:['lab_low','school'], needClear:true, clearCost:{money:20,wood:10}, tax:0.005},
+  plain:    {name:'普通', color:null,                defBonus:0, impassable:false, foodMult:1,   woodMult:1,   buildable:'all', tax:0.008},
+  fertile:  {name:'沃地', color:'rgba(80,160,60,0.45)',defBonus:0, impassable:false, foodMult:1.6, woodMult:1,   buildable:['farm','lab_low','lab_mid','depot','barracks','arsenal','school','capital'], tax:0.012},
+  forest:   {name:'森林', color:'rgba(40,120,40,0.55)',defBonus:2, impassable:false, foodMult:0.4, woodMult:2.2, buildable:['lumber','lab_low','barracks','school'], tax:0.006},
+  hills:    {name:'丘陵', color:'rgba(150,125,60,0.45)',defBonus:1, impassable:false, foodMult:0.7, woodMult:0.8, buildable:'all', tax:0.007},
+  desert:   {name:'沙漠', color:'rgba(205,175,105,0.45)',defBonus:0, impassable:false,foodMult:0.3, woodMult:0.2, buildable:['lab_low','lab_mid','lab_high','oilrig','uraniummine','school'], tax:0.004},
+  mountain: {name:'山地', color:'rgba(95,85,75,0.7)',defBonus:0, impassable:true,  foodMult:0,   woodMult:0,   buildable:[], tax:0},
+  river:    {name:'河流', color:'rgba(50,100,160,0.55)',defBonus:0, impassable:false,water:true,   foodMult:1,   woodMult:1,   buildable:['port','fish_net_small','fish_net_mid','fish_net_large'], tax:0.005},
+  water:    {name:'海洋', color:null,                defBonus:0, impassable:true,  water:true,   foodMult:0,   woodMult:0,   buildable:[], tax:0},
+};
+
+const BUILDINGS={
+  // === 特殊 ===
+  capital:   {name:'都城',   icon:'★', cost:{},                    tier:'capital', buildTime:1, color:'#fc0', storageCap:300, garrisonCap:4, undeletable:true, maxLv:5, taxBonus:0.05},
+  // === 采集 ===
+  farm:      {name:'农田',   icon:'F', cost:{wood:5,money:10},      tier:'collect',  resource:'food',      amount:0.15, buildTime:20, color:'#8a6', needBiome:['plain','fertile']},
+  lumber:    {name:'伐木场', icon:'L', cost:{wood:3,money:5},       tier:'collect',  resource:'wood',      amount:0.12, buildTime:20, color:'#6a8', needBiome:['forest','plain']},
+  mine:      {name:'矿场',   icon:'M', cost:{wood:10,money:20},     tier:'collect',  resource:'ORE',       amount:0.1,  buildTime:40, color:'#a86', needMineral:true},
+  oilrig:    {name:'石油井', icon:'o', cost:{wood:12,money:20},     tier:'collect',  resource:'oil',       amount:0.1,  buildTime:40, color:'#333', needMineral:['oil']},
+  uraniummine:{name:'铀矿',  icon:'u', cost:{wood:15,money:30},     tier:'collect',  resource:'uranium',   amount:0.05, buildTime:60, color:'#8f4', needMineral:['uranium']},
+  machine:   {name:'矿机',   icon:'K', cost:{wood:10,money:20,metal:3}, tier:'collect', resource:'RESIDUE', amount:0.05, buildTime:30, color:'#863', needMinePit:true},
+  fish_net_small:{name:'小渔网',icon:'~',cost:{wood:5,money:8},      tier:'collect', resource:'fish', buildTime:15, color:'#4a8', needWater:true, fishMin:0, fishMax:5},
+  fish_net_mid:{name:'中渔网',icon:'≈',cost:{wood:10,money:15},     tier:'collect', resource:'fish', buildTime:20, color:'#4a8', needWater:true, fishMin:5, fishMax:15},
+  fish_net_large:{name:'大渔网',icon:'≋',cost:{wood:18,money:25},   tier:'collect', resource:'fish', buildTime:30, color:'#4a8', needWater:true, fishMin:10, fishMax:30},
+  // === 转换 ===
+  mill:      {name:'磨坊',   icon:'m', cost:{wood:8,money:15},      tier:'convert',  input:{food:0.2},          output:{food_processed:0.1}, buildTime:30, color:'#fa0'},
+  smelter:   {name:'冶炼厂', icon:'S', cost:{wood:10,money:20},     tier:'convert',  input:{iron:0.2,carbon:0.1},output:{metal:0.1},          buildTime:30, color:'#fa0'},
+  ammoFactory:{name:'弹药厂',icon:'A', cost:{wood:15,money:25,metal:5}, tier:'convert', input:{metal:0.15,carbon:0.1}, output:{bullet:0.1,shell:0.05}, buildTime:50, color:'#fa0'},
+  partsFactory:{name:'部件厂',icon:'P',cost:{wood:15,money:25,metal:5}, tier:'convert', input:{metal:0.2,oil:0.1},    output:{parts:0.08},          buildTime:50, color:'#fa0'},
+  // === 物流 ===
+  depot:     {name:'仓库',   icon:'H', cost:{wood:10,money:15},     tier:'hub', buildTime:20, color:'#8af', storageCap:200, needBiome:['plain','fertile','forest','desert','hills','wasteland']},
+  port:      {name:'港口',   icon:'O', cost:{wood:15,money:20,metal:5}, tier:'hub', buildTime:60, color:'#8af', needBiome:['plain','fertile','river'], needWater:true},
+  rail_station:{name:'车站', icon:'R', cost:{wood:8,metal:3,money:10}, tier:'hub', buildTime:15, color:'#999', storageCap:100, connectRange:8},
+  // === 军事 ===
+  wall:      {name:'城墙',   icon:'#', cost:{wood:8, metal:3},      tier:'military', buildTime:25, color:'#999', garrisonCap:3, defBonus:2},
+  barracks:  {name:'兵营',   icon:'B', cost:{wood:15,money:20,metal:5}, tier:'military', buildTime:40, color:'#f66', garrisonCap:5},
+  arsenal:   {name:'军工厂', icon:'W', cost:{wood:20,money:30,metal:10},tier:'military', buildTime:60, color:'#f66', produces:['infantry','tank','artillery','fighter','bomber','destroyer','cruiser']},
+  radar:     {name:'雷达',   icon:'R', cost:{wood:10,money:30,metal:8,parts:2}, tier:'special', buildTime:40, color:'#6f6', radar:10},
+  bomb_shelter:{name:'防空洞',icon:'U', cost:{wood:20,money:30,metal:8}, tier:'hub', buildTime:40, color:'#8a8', storageCap:120, garrisonCap:3, needMinePit:true, antiAir:true},
+  // === 科研 ===
+  lab_low:   {name:'低级研究所', icon:'T', cost:{wood:20,money:40,metal:5}, tier:'tech', buildTime:60, color:'#a0f', maxFacilities:3, labTier:1},
+  lab_mid:   {name:'中级研究所', icon:'T', cost:{wood:40,money:80,metal:20}, tier:'tech', buildTime:100, color:'#a0f', maxFacilities:4, labTier:2},
+  lab_high:  {name:'高级研究所', icon:'T', cost:{wood:60,money:150,metal:40,parts:5}, tier:'tech', buildTime:150, color:'#a0f', maxFacilities:5, labTier:3},
+  // === 教育 ===
+  school:    {name:'学校',   icon:'E', cost:{wood:15,money:30},     tier:'tech', buildTime:40, color:'#8cf', schoolBonus:0.1},
+};
+
+const UNITS={
+  infantry: {name:'步兵',   icon:'i', cost:{money:15, food_processed:3}, atk:3, def:3, hp:10, move:1, range:1, produceTime:30, moveCd:12, atkCd:15, ammo:'bullet', ammoCost:1, foodCost:0.02, color:'#aaa', vision:3, cpMove:1},
+  tank:     {name:'坦克',   icon:'t', cost:{money:40, parts:2, metal:5}, atk:6, def:5, hp:18, move:2, range:1, produceTime:50, moveCd:8,  atkCd:20, ammo:'shell',  ammoCost:2, foodCost:0.05, color:'#c84', vision:4, cpMove:2},
+  artillery:{name:'炮兵',   icon:'a', cost:{money:35, metal:3, parts:1}, atk:5, def:2, hp:8,  move:1, range:2, produceTime:40, moveCd:20, atkCd:25, ammo:'shell',  ammoCost:2, foodCost:0.03, color:'#aa4', vision:3, cpMove:1},
+  fighter:  {name:'战斗机', icon:'f', cost:{money:50, parts:3, metal:5}, atk:5, def:4, hp:8,  move:4, range:2, produceTime:50, moveCd:4,  atkCd:15, ammo:'bullet', ammoCost:1, foodCost:0.05, color:'#8cf', air:true, vision:8, cpMove:2},
+  bomber:   {name:'轰炸机', icon:'b', cost:{money:70, parts:4, metal:8}, atk:8, def:2, hp:10, move:3, range:3, produceTime:70, moveCd:6,  atkCd:25, ammo:'shell',  ammoCost:3, foodCost:0.08, color:'#c8f', air:true, vision:6, cpMove:3},
+  destroyer:{name:'驱逐舰', icon:'d', cost:{money:60, metal:6, parts:3}, atk:4, def:4, hp:14, move:2, range:2, produceTime:50, moveCd:12, atkCd:15, ammo:'shell',  ammoCost:2, foodCost:0.05, color:'#4af', naval:true, vision:5, cpMove:2},
+  cruiser:  {name:'巡洋舰', icon:'c', cost:{money:90, metal:8, parts:5}, atk:7, def:6, hp:22, move:2, range:2, produceTime:80, moveCd:15, atkCd:20, ammo:'shell',  ammoCost:3, foodCost:0.08, color:'#48f', naval:true, vision:6, cpMove:3},
+};
+
+const RESEARCH={
+  'paper_farm':      {name:'农田图纸', tier:1, cost:{money:20}, time:15, prob:0.05, unlock:'farm'},
+  'paper_lumber':    {name:'伐木场图纸', tier:1, cost:{money:15}, time:15, prob:0.05, unlock:'lumber'},
+  'paper_mine':      {name:'矿场图纸', tier:1, cost:{money:30}, time:20, prob:0.08, unlock:'mine'},
+  'paper_mill':      {name:'磨坊图纸', tier:1, cost:{money:25}, time:20, prob:0.05, unlock:'mill'},
+  'paper_school':    {name:'学校图纸', tier:1, cost:{money:30}, time:20, prob:0.05, unlock:'school'},
+  'paper_fish':      {name:'渔网图纸', tier:1, cost:{money:20,wood:10}, time:15, prob:0.05, unlock:'fish_net_small'},
+  'paper_smelter':   {name:'冶炼厂图纸', tier:2, cost:{money:35,metal:3}, time:25, prob:0.08, unlock:'smelter'},
+  'paper_barracks':  {name:'兵营图纸', tier:2, cost:{money:40,metal:5}, time:30, prob:0.1, unlock:'barracks'},
+  'paper_rail':      {name:'车站图纸', tier:2, cost:{money:30,metal:3}, time:25, prob:0.08, unlock:'rail_station'},
+  'paper_ammo':      {name:'弹药厂图纸', tier:2, cost:{money:45,metal:5}, time:30, prob:0.1, unlock:'ammoFactory'},
+  'paper_parts':     {name:'部件厂图纸', tier:2, cost:{money:45,metal:5}, time:30, prob:0.1, unlock:'partsFactory'},
+  'paper_oil':       {name:'石油井图纸', tier:2, cost:{money:40,metal:3}, time:30, prob:0.1, unlock:'oilrig'},
+  'paper_port':      {name:'港口图纸', tier:2, cost:{money:40,metal:5}, time:30, prob:0.1, unlock:'port'},
+  'paper_arsenal':   {name:'军工厂图纸', tier:3, cost:{money:60,metal:10,parts:2}, time:40, prob:0.12, unlock:'arsenal'},
+  'paper_radar':     {name:'雷达图纸', tier:3, cost:{money:50,metal:8,parts:2}, time:35, prob:0.12, unlock:'radar'},
+  'paper_uranium':   {name:'铀矿图纸', tier:3, cost:{money:50,metal:5,parts:2}, time:35, prob:0.15, unlock:'uraniummine'},
+  'paper_lab_mid':   {name:'中级研究所图纸', tier:2, cost:{money:50,metal:5}, time:30, prob:0.1, unlock:'lab_mid'},
+  'paper_lab_high':  {name:'高级研究所图纸', tier:3, cost:{money:80,metal:10,parts:3}, time:40, prob:0.15, unlock:'lab_high'},
+  'adv_military':    {name:'军事理论', tier:2, stages:3, stageCost:[{money:50},{money:80,metal:5},{money:120,parts:3}], stageTime:[40,60,80], prob:0.15, effect:'atk'},
+  'adv_economy':     {name:'经济理论', tier:2, stages:2, stageCost:[{money:40},{money:80}], stageTime:[30,50], prob:0.1, effect:'prod'},
+  'adv_vision':      {name:'情报理论', tier:2, stages:2, stageCost:[{money:35},{money:70}], stageTime:[25,40], prob:0.1, effect:'vision'},
+};
+
+const FACILITIES={
+  speed:    {name:'加速器', effect:'研究时间 -20%', cost:{money:150}},
+  accuracy: {name:'校准器', effect:'失败概率 ×0.5', cost:{money:200}},
+  efficiency:{name:'节能器', effect:'研究消耗 -15%', cost:{money:180}},
+  queue:    {name:'并行器', effect:'研究队列 +1',   cost:{money:250}},
+};
+
+const SKILLS={
+  eco:  {name:'经济',   maxLv:5, desc:'采集+8%/级', costs:[1,2,3,5,8]},
+  mil:  {name:'军事',   maxLv:5, desc:'攻防+1/级',  costs:[1,2,3,5,8]},
+  intel:{name:'情报',   maxLv:3, desc:'视野+1/级',  costs:[1,2,4]},
+  diplo:{name:'外交',   maxLv:3, desc:'上供-25%/级',costs:[1,2,4]},
+};
+
+const CARDS={
+  // === 攻击卡 ===
+  fire_shell:   {name:'燃烧弹幕', cost:2, desc:'对选中敌方单位施加灼烧(3分钟)',    effect:'fire',    type:'attack'},
+  ice_trap:     {name:'冰霜陷阱', cost:2, desc:'对选中敌方单位施加减速(5分钟)',    effect:'ice',     type:'attack'},
+  poison_gas:   {name:'毒气弹',   cost:2, desc:'对选中敌方单位施加中毒(3分钟)',    effect:'poison',  type:'attack'},
+  heavy_strike: {name:'重击',     cost:3, desc:'对选中敌方单位造成20伤害',        effect:'heavy',   type:'attack'},
+  precise_shot: {name:'精准射击', cost:2, desc:'对选中敌方单位造成10伤害且穿透护盾', effect:'pierce',  type:'attack'},
+  // === 防御卡 ===
+  fortify:      {name:'加固防线', cost:1, desc:'选中己方格防御+2',               effect:'fortify',  type:'defense'},
+  shield_wall:  {name:'护盾墙',   cost:2, desc:'选中己方单位获得20护盾',         effect:'shield',   type:'defense'},
+  iron_bastion: {name:'钢铁堡垒', cost:3, desc:'首都周围单位获得15护盾',        effect:'bastion',  type:'defense'},
+  // === 实用卡 ===
+  supply_drop:  {name:'空投补给', cost:1, desc:'+20食物 +10加工食品',           effect:'supply',   type:'utility'},
+  reinforce:    {name:'紧急增援', cost:2, desc:'首都附近+1步兵',               effect:'reinforce',type:'utility'},
+  conscription: {name:'紧急征召', cost:1, desc:'+30金钱',                       effect:'money',    type:'utility'},
+  research_boost:{name:'研究加速',cost:2, desc:'当前研究阶段+50%',              effect:'research', type:'utility'},
+  heal_aura:    {name:'治疗光环', cost:2, desc:'选中己方单位恢复50%HP',        effect:'heal',     type:'utility'},
+  // === 刷新卡 ===
+  refresh_hand: {name:'手牌刷新', cost:1, desc:'丢弃所有手牌，抽相同数量',      effect:'refresh',  type:'refresh'},
+};
+const BUILD_HOTKEYS = {
+  'f':'farm', 'l':'lumber', 'n':'mine', 'o':'oilrig', 'u':'uraniummine',
+  'k':'machine', '1':'fish_net_small', '2':'fish_net_mid', '3':'fish_net_large',
+  'z':'mill', 's':'smelter', 'a':'ammoFactory', 'p':'partsFactory',
+  'h':'depot', 't':'rail_station', 'b':'barracks', 'w':'arsenal',
+  'r':'radar', 'x':'bomb_shelter',
+  'd':'lab_low', 'e':'lab_mid', 'y':'lab_high', 'c':'school',
+};
+const BUILD_KEY_LABEL = {};
+for(const k in BUILD_HOTKEYS) BUILD_KEY_LABEL[BUILD_HOTKEYS[k]] = k.toUpperCase();
+const CARD_DRAW_INTERVAL=300;   // 慢
+const CARD_HAND_MAX=5;
+const CP_MAX=10;
+const CP_REGEN_PER_MIN=0.05;    // 慢
+
+const CAPITAL_LEVELS=[
+  {level:1, name:'村庄', reqXp:0,  cost:{money:100,wood:50},  taxBonus:0.05},
+  {level:2, name:'城镇', reqXp:20, cost:{money:200,wood:100,metal:20}, taxBonus:0.08},
+  {level:3, name:'城市', reqXp:60, cost:{money:400,wood:200,metal:60,parts:10}, taxBonus:0.12},
+  {level:4, name:'都会', reqXp:120,cost:{money:800,wood:400,metal:150,parts:30}, taxBonus:0.16},
+  {level:5, name:'帝国', reqXp:200,cost:{money:1500,wood:800,metal:300,parts:80}, taxBonus:0.20},
+];
+
+const RANDOM_EVENTS=[
+  {name:'丰收', desc:'所有玩家食物+10', effect:'all_food'},
+  {name:'矿脉发现', desc:'随机玩家获得10铁', effect:'random_iron'},
+  {name:'瘟疫', desc:'随机玩家单位 HP-1', effect:'plague'},
+  {name:'援助', desc:'最弱玩家+30金钱', effect:'weakest_money'},
+];
+const EVENT_INTERVAL=15;
+
+const RES_NAMES={food:'食物',food_processed:'加工食品',wood:'木材',iron:'铁',carbon:'碳',oil:'石油',uranium:'铀',rare:'稀土',metal:'金属',parts:'部件',bullet:'子弹',shell:'炮弹',money:'金钱',supply:'补给',fish:'鱼'};
+const RES_COLORS={food:'#8a6',wood:'#6a8',iron:'#a86',carbon:'#555',oil:'#222',uranium:'#8f4',fish:'#48c'};
+
+// ========== 全局 ==========
+let state=null;
+let view={panX:0,panY:0,zoom:1};
+let sel=null,selUnit=null,selMode=null,selBuild=null;
+let _lastUI=0,_loop=null,_mouseDown=null,_lastInput=0,_staticLayer=null;
+let _worldMapOpen=false;
+const net={mode:'local',player:false,serverUrl:'',myPlayerId:0,_pushTimer:null,_pullTimer:null,_actionTimer:null};
+
+// ========== 工具 ==========
+// 欧几里得距离（第 8 条）
+const dist=(x1,y1,x2,y2)=>Math.hypot(x1-x2,y1-y2);
+const manh=(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2);
+function hash(x,y,s){let h=x*374761393+y*668265263+s*144665;h=(h^(h>>13))*1274126177;return((h^(h>>16))>>>0)/4294967296;}
+function snoise(x,y,s,sc){const sx=x/sc,sy=y/sc,x0=Math.floor(sx),y0=Math.floor(sy),fx=sx-x0,fy=sy-y0;
+  const a=hash(x0,y0,s),b=hash(x0+1,y0,s),c=hash(x0,y0+1,s),d=hash(x0+1,y0+1,s);
+  const ux=fx*fx*(3-2*fx),uy=fy*fy*(3-2*fy);return a*(1-ux)*(1-uy)+b*ux*(1-uy)+c*(1-ux)*uy+d*ux*uy;}
+function nbrs(x,y){const r=[];for(const[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){const nx=x+dx,ny=y+dy;if(nx>=0&&nx<W&&ny>=0&&ny<H)r.push([nx,ny]);}return r;}
+function nbrs8(x,y){const r=[];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(dx===0&&dy===0)continue;const nx=x+dx,ny=y+dy;if(nx>=0&&nx<W&&ny>=0&&ny<H)r.push([nx,ny]);}return r;}
+
+function formatTime(t){
+  const day = Math.floor(t/DAY_MIN)+1;
+  const month = Math.floor((day-1)/MONTH_DAYS)+1;
+  const d = ((day-1)%MONTH_DAYS)+1;
+  return `${month}月${d}日`;
+}
+
+// ========== 地图生成 ==========
+function ensureStartArea(map,sx,sy){
+  const R=5;
+  const cells=[];
+  for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
+    if(Math.hypot(dx,dy)>R)continue;
+    const x=sx+dx,y=sy+dy;
+    if(x<0||x>=W||y<0||y>=H)continue;
+    cells.push([x,y]);
+  }
+  for(const[x,y]of cells){
+    const c=map[y][x];
+    c.terrain='land';
+    if(c.biome==='mountain'||c.biome==='water'||c.biome==='river')c.biome='plain';
+  }
+  let fC=0,wC=0;
+  const shuf=cells.slice().sort(()=>Math.random()-0.5);
+  for(const[x,y]of shuf){
+    const c=map[y][x];
+    if(fC<3&&(c.biome==='plain'||c.biome==='fertile')){
+      if(!c.resource){c.resource='food';fC++;continue;}
+    }
+    if(wC<3&&!c.resource){c.resource='wood';wC++;}
+    if(fC>=3&&wC>=3)break;
+  }
+  let mC=0;
+  for(const[x,y]of shuf){
+    const c=map[y][x];
+    if(mC<2&&(!c.underground||c.underground.length===0)){
+      c.underground=[{type:Math.random()<0.5?'iron':'carbon',grade:'normal',amount:500}];
+      mC++;
+    }
+    if(mC>=2)break;
+  }
+  map[sy][sx].biome='plain';map[sy][sx].resource=null;map[sy][sx].underground=null;
+  map[sy][sx].terrain='land';map[sy][sx].cleared=true;
+}
+
+function genMap(mode){
+  const map=[];
+  for(let y=0;y<H;y++){
+    const row=[];
+    for(let x=0;x<W;x++)row.push({
+      x,y,terrain:'land',biome:'plain',owner:-1,building:null,unit:null,def:0,
+      underground:null,discovered:false,_conn:[false,false,false,false],
+      vis:[0,0,0,0],cleared:false,prospecting:null,
+      minePit:0, // 0无,1小,2中,3大
+      fish:0, // 水格鱼数
+      fishKnown:[0,0,0,0], // 每个玩家对该格鱼的了解：0未知,1多,2一般,3少
+    });
+    map.push(row);
+  }
+  const seed=mode==='fixed'?12345:Math.floor(Math.random()*99999);
+  const centers=[{x:W*0.15,y:H*0.3},{x:W*0.85,y:H*0.3},{x:W*0.5,y:H*0.75},{x:W*0.15,y:H*0.75}];
+  const R=Math.min(W,H)*0.25;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    let inC=false;
+    for(const c of centers){const d=Math.hypot(x-c.x,y-c.y);if(d+(snoise(x,y,seed,4)-0.5)*4<R){inC=true;break;}}
+    map[y][x].terrain=inC?'land':'water';
+  }
+  function drawLine(x1,y1,x2,y2,wd){
+    const steps=Math.ceil(Math.hypot(x2-x1,y2-y1)*3);
+    for(let i=0;i<=steps;i++){
+      const t=i/steps,cx=x1+(x2-x1)*t,cy=y1+(y2-y1)*t;
+      for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+        if(Math.hypot(dx,dy)>wd)continue;
+        const x=Math.round(cx+dx),y=Math.round(cy+dy);
+        if(x>=0&&x<W&&y>=0&&y<H)map[y][x].terrain='land';
+      }
+    }
+  }
+  drawLine(centers[0].x,centers[0].y,centers[2].x,centers[2].y,1.2);
+  drawLine(centers[1].x,centers[1].y,centers[2].x,centers[2].y,1.2);
+  drawLine(centers[2].x,centers[2].y,centers[3].x,centers[3].y,1.2);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(map[y][x].terrain==='land'&&snoise(x,y,seed+5,6)>0.72&&Math.random()<0.3)map[y][x].biome='river';
+  }
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=map[y][x];
+    if(c.terrain!=='land'){c.biome='water';continue;}
+    if(c.biome==='river')continue;
+    const bn=snoise(x,y,seed+7,3);
+    let b='plain';
+    if(bn<0.15)b='forest';else if(bn<0.30)b='hills';else if(bn<0.40)b='mountain';
+    else if(bn<0.55)b='desert';else if(bn<0.72)b='fertile';else if(bn<0.80)b='wasteland';
+    c.biome=b;
+  }
+  // 矿 + 鱼
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=map[y][x];
+    if(c.terrain==='water'){
+      c.fish = Math.floor(30 + Math.random()*120);
+      continue;
+    }
+    if(c.biome==='mountain')continue;
+    const r=Math.random();
+    let ml=[];
+    if(c.biome==='desert'){if(r<0.4)ml.push('oil');else if(r<0.6)ml.push('uranium');}
+    else if(c.biome==='hills'){if(r<0.35)ml.push('iron');else if(r<0.55)ml.push('carbon');else if(r<0.65)ml.push('rare');}
+    else if(c.biome==='forest'){if(r<0.3)ml.push('carbon');}
+    else if(c.biome==='plain'||c.biome==='fertile'){if(r<0.25)ml.push('iron');else if(r<0.4)ml.push('carbon');else if(r<0.5)ml.push('rare');else if(r<0.55)ml.push('oil');}
+    if(ml.length)c.underground=ml.map(t=>({type:t,grade:Math.random()<0.3?'rich':(Math.random()<0.5?'normal':'poor'),amount:Math.round(300+Math.random()*700)}));
+  }
+  const starts=centers.map(c=>findLand(map,Math.round(c.x),Math.round(c.y)));
+  for(const[sx,sy]of starts)ensureStartArea(map,sx,sy);
+  return{map,starts};
+}
+
+function findLand(map,cx,cy){
+  for(let r=0;r<20;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
+    if(Math.abs(dx)!==r&&Math.abs(dy)!==r)continue;
+    const x=cx+dx,y=cy+dy;
+    if(x>=0&&x<W&&y>=0&&y<H){
+      const c=map[y][x];
+      if(c.terrain==='land'&&c.biome!=='mountain')return[x,y];
+    }
+  }
+  return[Math.max(0,Math.min(W-1,cx)),Math.max(0,Math.min(H-1,cy))];
+}
+
+function expandTerritory(map,sx,sy,p,maxCells){
+  const c0=map[sy][sx];c0.owner=p;
+  const cells=[[sx,sy]],q=[[sx,sy]],seen=new Set([sx+','+sy]);
+  while(q.length&&cells.length<maxCells){
+    const[x,y]=q.shift();
+    const ns=nbrs(x,y).sort(()=>Math.random()-0.5);
+    for(const[nx,ny]of ns){
+      if(cells.length>=maxCells)break;
+      const key=nx+','+ny;if(seen.has(key))continue;seen.add(key);
+      const c=map[ny][nx];
+      if(c.terrain!=='land'||c.biome==='mountain'||c.owner!==-1)continue;
+      c.owner=p;cells.push([nx,ny]);q.push([nx,ny]);
+    }
+  }
+  return cells;
+}
+
+function buildStaticLayer(){
+  const cv=document.createElement('canvas');
+  cv.width=W*CELL;cv.height=H*CELL;
+  const ctx=cv.getContext('2d');
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    const px=x*CELL,py=y*CELL;
+    if(c.terrain==='water'){ctx.fillStyle=(x+y)%2===0?'#1a3a5c':'#1e4268';}
+    else if(c.terrain==='coast'){ctx.fillStyle='#2a5a8c';}
+    else{ctx.fillStyle='#3a3a3a';}
+    ctx.fillRect(px,py,CELL,CELL);
+    const bioColor=BIOMES[c.biome].color;
+    if(bioColor&&c.terrain!=='water'){ctx.fillStyle=bioColor;ctx.fillRect(px,py,CELL,CELL);}
+    ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=0.5;
+    ctx.strokeRect(px+0.5,py+0.5,CELL-1,CELL-1);
+  }
+  _staticLayer=cv;
+}
+
+// ========== 初始化 ==========
+function initGame(mode,multiplayer){
+  multiplayer=!!multiplayer;
+  const{map,starts}=genMap(mode);
+  const players=[];
+  for(let i=0;i<4;i++){
+    const isAI=!multiplayer&&i>0&&i<3;
+    const isTradeBot=!multiplayer&&i===3;
+    const baseRes=isAI
+      ?{food:40,food_processed:15,wood:100,iron:0,carbon:0,oil:0,uranium:0,rare:0,metal:20,parts:5,bullet:30,shell:15,money:200,supply:30,fish:0}
+      :{food:30,food_processed:10,wood:80,iron:0,carbon:0,oil:0,uranium:0,rare:0,metal:10,parts:2,bullet:15,shell:8,money:200,supply:20,fish:0};
+    players.push({
+      id:i,name:PLAYER_NAMES[i],color:PLAYER_COLORS[i],isAI,isTradeBot,alive:true,
+      joined:multiplayer?i===0:true,res:baseRes,
+      techPoints:0,skills:{eco:0,mil:0,intel:0,diplo:0},
+      xp:0,xpNext:10,skillPicks:[],
+      techLevel:1, // 科技水平（玩家看不到）
+      unlocked:['farm','lumber','depot','wall'],
+      researching:null,researchQueue:[],
+      hand:[],cp:5,cpMax:CP_MAX,_lastCardDraw:T0,
+      allies:[],vassals:[],vassalOf:null,
+      capital:starts[i],aiNextThink:i>0?T0+20:0,tradeStock:{},_lastTribute:null,
+    });
+  }
+  state={map,players,time:T0,viewing:0,log:[],chat:[],gameOver:false,lastReal:performance.now(),
+    _lastConn:T0,_lastVis:T0,_lastAlive:T0,_lastEvent:T0,_lastMineRefresh:T0,_lastAutoBattle:T0,difficulty:window._difficulty||'normal',multiplayer};
+  for(let i=0;i<4;i++){
+    const[sx,sy]=starts[i];
+    expandTerritory(map,sx,sy,i,60);
+    // 都城（替代原 depot）
+    map[sy][sx].building={type:'capital',progress:1,storage:{},storageCap:300,lv:1,exp:0,garrison:[]};
+    map[sy][sx].building.storage={food:10,wood:20};
+    map[sy][sx].def=2;map[sy][sx].biome='plain';map[sy][sx].cleared=true;
+    let plainCount=0;
+    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+      if(Math.abs(dx)+Math.abs(dy)>2)continue;
+      const nx=sx+dx,ny=sy+dy;
+      if(nx<0||nx>=W||ny<0||ny>=H)continue;
+      const cc=map[ny][nx];
+      if(cc.owner===i&&cc.biome==='plain')plainCount++;
+    }
+    if(plainCount<3){
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        if(Math.abs(dx)+Math.abs(dy)>2)continue;
+        const nx=sx+dx,ny=sy+dy;
+        if(nx<0||nx>=W||ny<0||ny>=H)continue;
+        const cc=map[ny][nx];
+        if(cc.owner===i&&cc.biome!=='mountain'&&cc.terrain==='land'&&!cc.building&&!cc.resource){
+          cc.biome='plain';cc.resource='food';plainCount++;
+          if(plainCount>=3)break;
+        }
+      }
+    }
+  }
+  if(!multiplayer){
+    const tb=state.players[3];
+    tb.tradeStock={food:100,food_processed:60,wood:80,iron:50,carbon:40,metal:30,parts:20,bullet:60,shell:30,money:9999};
+  }
+  buildStaticLayer();
+  updateConnectivity();
+  updateVision();
+  logMsg(multiplayer?'多人房间开始。等待其他玩家加入…':'游戏开始。');
+}
+
+function logMsg(m){
+  const day=Math.floor(state.time/DAY_MIN)+1;
+  const month=Math.floor((day-1)/MONTH_DAYS)+1;
+  const d=((day-1)%MONTH_DAYS)+1;
+  state.log.push(`[${month}月${d}日] ${m}`);
+  if(state.log.length>200)state.log.shift();
+}
+function chatSend(channel,from,to,msg){
+  if(net.mode==='player'){netSend({type:'chat',channel,to,msg,p:from});return;}
+  state.chat.push({channel,from,to,msg,time:state.time});
+  if(state.chat.length>200)state.chat.shift();
+}
+
+// ========== 视野（圆形，欧几里得） ==========
+function updateVision(){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    for(let p=0;p<4;p++)if(c.vis[p]===2)c.vis[p]=1;
+    if(c.owner>=0)c.vis[c.owner]=2;
+  }
+  for(const p of state.players){
+    if(!p.alive)continue;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const u=state.map[y][x].unit;
+      if(!u||u.owner!==p.id||u.progress<1)continue;
+      const r=(UNITS[u.type].vision||3)+p.skills.intel;
+      const ir=Math.ceil(r);
+      for(let dy=-ir;dy<=ir;dy++)for(let dx=-ir;dx<=ir;dx++){
+        if(Math.hypot(dx,dy)>r)continue;
+        const nx=x+dx,ny=y+dy;
+        if(nx<0||nx>=W||ny<0||ny>=H)continue;
+        state.map[ny][nx].vis[p.id]=2;
+      }
+    }
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner!==p.id||!c.building||c.building.progress<1)continue;
+      const b=BUILDINGS[c.building.type];
+      let r=0;
+      if(b.radar)r=b.radar;
+      else if(c.building.type==='depot')r=4;
+      else if(c.building.type==='barracks')r=3;
+      else if(c.building.type==='lab_low'||c.building.type==='lab_mid'||c.building.type==='lab_high')r=3;
+      else if(c.building.type==='capital')r=5;
+      if(r>0){
+        const ir=Math.ceil(r);
+        for(let dy=-ir;dy<=ir;dy++)for(let dx=-ir;dx<=ir;dx++){
+          if(Math.hypot(dx,dy)>r)continue;
+          const nx=x+dx,ny=y+dy;
+          if(nx<0||nx>=W||ny<0||ny>=H)continue;
+          state.map[ny][nx].vis[p.id]=2;
+        }
+      }
+    }
+  }
+}
+
+// ========== 连通性 ==========
+function isConnected(x,y,p){
+  const seen=new Set(),q=[[x,y,0]];
+  while(q.length){
+    const[cx,cy,d]=q.shift();
+    const k=cx+','+cy;if(seen.has(k))continue;seen.add(k);
+    if(d>15)continue;
+    const c=state.map[cy][cx];
+    if(c.owner!==p)continue;
+    if(c.building&&(c.building.type==='depot'||c.building.type==='port'||c.building.type==='capital'||c.building.type==='rail_station')&&c.building.progress>=1)return true;
+    for(const[nx,ny]of nbrs(cx,cy))if(!seen.has(nx+','+ny))q.push([nx,ny,d+1]);
+  }
+  return false;
+}
+function updateConnectivity(){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)state.map[y][x]._conn=[false,false,false,false];
+  for(const p of state.players){
+    if(!p.alive)continue;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner===p.id&&c.building)c._conn[p.id]=isConnected(x,y,p.id);
+    }
+  }
+}
+
+// ========== 模拟 ==========
+function simulate(dt){
+  if(state.time-state._lastConn>=20){state._lastConn=state.time;updateConnectivity();}
+  if(state.time-state._lastVis>=10){state._lastVis=state.time;updateVision();}
+  for(const p of state.players){
+    if(!p.alive||!p.joined)continue;
+    // 难度词条
+    if(state.difficulty==='hard'){
+      p.res.money=Math.max(0,(p.res.money||0)-0.2*dt);
+    }
+    if(state.difficulty==='extreme'){
+      p.res.money=Math.max(0,(p.res.money||0)-2*dt);
+    }
+    // 采集
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner!==p.id||!c.building||c.building.progress<1)continue;
+      const b=BUILDINGS[c.building.type];
+      if(b.tier!=='collect'||!c._conn[p.id])continue;
+      const bio=BIOMES[c.biome];
+      if(b.resource==='ORE'){
+        if(!c.discovered||!c.underground)continue;
+        for(const m of c.underground){
+          if(m.amount<=0)continue;
+          const mm=MINERALS[m.type];
+          const rate=b.amount*mm.mult[m.grade]*dt;
+          const actual=Math.min(rate,m.amount);
+          m.amount-=actual;
+          p.res[m.type]=(p.res[m.type]||0)+actual;
+        }
+        c.underground=c.underground.filter(m=>m.amount>0);
+        if(c.underground.length===0){
+          // 留下矿坑（大矿坑）
+          c.minePit=3;
+          c.discovered=false;
+          logMsg(`${p.name} 的矿场 (${x},${y}) 矿藏枯竭 → 留下大矿坑`);
+        }
+        continue;
+      }
+      if(b.resource==='RESIDUE'){
+        // 矿机：从矿坑采集残留（很小）
+        if(c.minePit<=0)continue;
+        const rate=b.amount*dt*(c.minePit===3?1:c.minePit===2?0.6:0.3);
+        p.res.iron=(p.res.iron||0)+rate*0.5;
+        p.res.carbon=(p.res.carbon||0)+rate*0.3;
+        p.res.rare=(p.res.rare||0)+rate*0.2;
+        continue;
+      }
+      if(b.resource==='fish'){
+        // 渔网：从相邻水格采鱼
+        let harvested=0;
+        for(const[nx,ny]of nbrs(x,y)){
+          const nc=state.map[ny][nx];
+          if(nc.terrain!=='water'||nc.fish<=0)continue;
+          const maxTake=nc.fish;
+          const take=Math.min(maxTake, (b.fishMin+b.fishMax)/2*dt);
+          nc.fish-=take;
+          harvested+=take;
+        }
+        if(harvested>0)p.res.fish=(p.res.fish||0)+harvested;
+        continue;
+      }
+      let mult=1;
+      if(b.resource==='food')mult*=bio.foodMult;
+      else if(b.resource==='wood')mult*=bio.woodMult;
+      p.res[b.resource]+=b.amount*mult*(1+p.skills.eco*0.08)*dt;
+    }
+    // 转换
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner!==p.id||!c.building||c.building.progress<1)continue;
+      const b=BUILDINGS[c.building.type];
+      if(b.tier!=='convert'||!c._conn[p.id])continue;
+      const eco=1+p.skills.eco*0.08;
+      let ok=true;
+      for(const k in b.input)if(p.res[k]<b.input[k]*dt*eco){ok=false;break;}
+      if(ok){
+        for(const k in b.input)p.res[k]-=b.input[k]*dt*eco;
+        for(const k in b.output)p.res[k]+=b.output[k]*dt*eco;
+      }
+    }
+    for(const k in p.res)p.res[k]=Math.max(0,p.res[k]);
+    // 建筑进度
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner===p.id&&c.building&&c.building.progress<1){
+        c.building.progress+=dt/BUILDINGS[c.building.type].buildTime;
+        if(c.building.progress>=1){
+          c.building.progress=1;
+          const b=BUILDINGS[c.building.type];
+          if(b.storageCap){c.building.storage={};c.building.storageCap=b.storageCap;}
+          if(b.garrisonCap)c.building.garrison=[];
+          if(b.maxFacilities)c.building.facilities=[];
+          if(b.maxQueue)c.building.researchQueue=[];
+          logMsg(`${p.name} 的 ${b.name} 完成`);
+        }
+      }
+    }
+    // 单位进度
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const u=state.map[y][x].unit;
+      if(!u||u.owner!==p.id)continue;
+      if(u.progress<1){
+        u.progress+=dt/UNITS[u.type].produceTime;
+        if(u.progress>=1){u.progress=1;logMsg(`${p.name} 的 ${UNITS[u.type].name} 完成`);}
+      }
+      if(u.upgrading){
+        u.upgrading.progress=Math.min(1,(state.time-u.upgrading.startAt)/(u.upgrading.endAt-u.upgrading.startAt));
+        if(state.time>=u.upgrading.endAt){
+          u.level=u.upgrading.targetLevel;u.maxHp+=5;u.hp=Math.min(u.maxHp,u.hp+5);
+          u.upgrading=null;
+          logMsg(`${p.name} 的 ${UNITS[u.type].name} 升级至 Lv${u.level}`);
+        }
+      }
+      // 自动回血（站在己方建筑格）
+      const cellNow=state.map[y][x];
+      if(cellNow.building&&cellNow.building.progress>=1&&u.hp<u.maxHp){
+        u.hp=Math.min(u.maxHp,u.hp+u.maxHp*0.02*dt);
+      }
+      // 持续效果
+      if(u.statuses&&u.statuses.length){
+        for(const s of u.statuses){
+          if(s.type==='fire'||s.type==='poison'||s.type==='wither'){
+            const dps=s.type==='poison'?2:(s.type==='wither'?3:1);
+            u.hp-=dps*dt;
+          }
+          if(s.type==='ice'){
+            u.moveReadyAt+=0.5*dt;
+          }
+          s.remaining-=dt;
+        }
+        u.statuses=u.statuses.filter(s=>s.remaining>0);
+        if(u.hp<=0){
+          state.map[y][x].unit=null;
+          logMsg(`${UNITS[u.type].name} 因持续伤害死亡`);
+        }
+      }
+      // 护盾缓慢恢复（每游戏小时恢复 maxShield 的 10%）
+      if(u.maxShield&&u.shield<u.maxShield){
+        u.shield=Math.min(u.maxShield,u.shield+u.maxShield*0.1*dt/60);
+      }
+    }
+    // 食物消耗
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const u=state.map[y][x].unit;
+      if(!u||u.owner!==p.id||u.progress<1)continue;
+      const need=UNITS[u.type].foodCost*dt;
+      if(p.res.food_processed>=need){p.res.food_processed-=need;u.foodOk=true;}
+      else if(p.res.food>=need){p.res.food-=need;u.foodOk=true;}
+      else{p.res.food=0;u.foodOk=false;}
+    }
+    // 研究进度
+    if(p.researching){
+      const r=p.researching;
+      const techSpeed=1+(p.techLevel-1)*0.15;
+      r.elapsed+=dt*techSpeed;
+      if(r.elapsed>=r.totalTime){
+        if(Math.random()<r.failProb){
+          logMsg(`${p.name} 研究 ${r.name} 第${r.stageIdx+1}阶段失败！`);
+          p.researching=null;
+        }else{
+          if(r.stageIdx+1>=r.stages.length){
+            logMsg(`${p.name} 研究 ${r.name} 全部完成！`);
+            const def=RESEARCH[r.key];
+            if(def.unlock)p.unlocked.push(def.unlock);
+            if(def.effect==='atk')p.skills.mil+=1;
+            if(def.effect==='prod')p.skills.eco+=1;
+            if(def.effect==='vision')p.skills.intel+=1;
+            p.researching=null;
+          }else{
+            r.stageIdx++;r.elapsed=0;
+            const ns=r.stages[r.stageIdx];
+            const lab=findLab(p.id);
+            let tt=ns.time;
+            if(lab&&lab.building.facilities?.includes('speed'))tt*=0.8;
+            let cost={...ns.cost};
+            if(lab&&lab.building.facilities?.includes('efficiency'))for(const k in cost)cost[k]=Math.floor(cost[k]*0.85);
+            for(const k in cost)p.res[k]=Math.max(0,(p.res[k]||0)-cost[k]);
+            r.totalTime=tt;r.failProb=ns.prob;
+            if(lab&&lab.building.facilities?.includes('accuracy'))r.failProb*=0.5;
+            logMsg(`${p.name} ${r.name} 进入第${r.stageIdx+1}阶段（${Math.round(tt)}分钟）`);
+          }
+        }
+      }
+    }
+    // 探矿
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.prospecting&&c.prospecting.owner===p.id){
+        c.prospecting.progress+=dt/30;
+        if(c.prospecting.progress>=1){
+          c.discovered=true;c.prospecting=null;
+          if(c.underground&&c.underground.length){
+            const m=c.underground[0];
+            const grade={rich:'富',normal:'普通',poor:'贫'}[m.grade];
+            logMsg(`${p.name} 探矿完成 (${x},${y})：${MINERALS[m.type].name}(${grade})`);
+          }else logMsg(`${p.name} 探矿完成 (${x},${y})：无矿`);
+        }
+      }
+    }
+    // 上供
+    if(p.vassalOf!==null&&p.alive){
+      const master=state.players[p.vassalOf];
+      if(master.alive){
+        if(!p._lastTribute)p._lastTribute=state.time;
+        if(state.time-p._lastTribute>=60){
+          p._lastTribute=state.time;
+          const rate=Math.max(0.02,0.1-master.skills.diplo*0.025);
+          let total=0;
+          for(const k of['money','food','wood','metal','parts','oil','bullet','shell']){
+            const amt=Math.floor((p.res[k]||0)*rate);
+            if(amt>0){p.res[k]-=amt;master.res[k]=(master.res[k]||0)+amt;total+=amt;}
+          }
+          if(total>0)logMsg(`${p.name} 向 ${master.name} 上供 ${Math.round(rate*100)}% 资源`);
+        }
+      }
+    }
+    // 防御准备度
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner===p.id&&!c.unit&&c.def<5){c.def+=0.003*dt;if(c.def>5)c.def=5;}
+    }
+    // 指挥点 + 抽牌
+    p.cp=Math.min(p.cpMax,p.cp+CP_REGEN_PER_MIN*dt);
+    if(state.time-p._lastCardDraw>=CARD_DRAW_INTERVAL){
+      p._lastCardDraw=state.time;
+      if(p.hand.length<CARD_HAND_MAX){
+        const keys=Object.keys(CARDS);
+        const key=keys[Math.floor(Math.random()*keys.length)];
+        p.hand.push(key);
+        logMsg(`${p.name} 抽到卡牌：${CARDS[key].name}`);
+      }
+    }
+    // 领土税
+    let tax=0;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner!==p.id)continue;
+      tax+=BIOMES[c.biome].tax||0;
+      if(c.building){
+        const bt=c.building.type;
+        if(bt==='capital'){
+          const lvl=c.building.lv||1;
+          const cl=CAPITAL_LEVELS[lvl-1];
+          tax+=cl?cl.taxBonus:0.05;
+        }
+        else if(bt==='depot'||bt==='rail_station')tax+=0.005;
+        else if(bt==='barracks'||bt==='arsenal')tax+=0.004;
+      }
+    }
+    p.res.money=(p.res.money||0)+tax*dt;
+    // 军工厂自动生产
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.owner!==p.id||!c.building||c.building.type!=='arsenal'||c.building.progress<1)continue;
+      if(!c.building.autoProduce)continue;
+      if(c.unit)continue;
+      const type=c.building.autoProduce;
+      const uT=UNITS[type];
+      if(!uT)continue;
+      if(c.building.produces&&!c.building.produces.includes(type))continue;
+      if(uT.naval&&c.terrain!=='land')continue;
+      let ok=true;
+      for(const k in uT.cost)if((p.res[k]||0)<uT.cost[k]){ok=false;break;}
+      if(!ok)continue;
+      for(const k in uT.cost)p.res[k]-=uT.cost[k];
+      c.unit=createUnit(type,p.id);
+      logMsg(`${p.name} 军工厂自动生产 ${uT.name}`);
+    }
+    // AI
+    if(p.isAI&&state.time>=p.aiNextThink){
+      if(p.isTradeBot)aiTradeBot(p);else aiThink(p);
+      p.aiNextThink=state.time+10;
+    }
+  }
+  // 自动战斗（每游戏分钟一次）
+  if(state.time-(state._lastAutoBattle||0)>=1){
+    state._lastAutoBattle=state.time;
+    for(const p of state.players){
+      if(!p.alive||!p.joined)continue;
+      const enemies=[];
+      for(let ty=0;ty<H;ty++)for(let tx=0;tx<W;tx++){
+        const t=state.map[ty][tx].unit;
+        if(t&&t.owner!==p.id)enemies.push({x:tx,y:ty,u:t});
+      }
+      if(enemies.length===0)continue;
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+        const u=state.map[y][x].unit;
+        if(!u||u.owner!==p.id||u.progress<1||u.upgrading)continue;
+        if(!u.autoMode||u.autoMode==='manual')continue;
+        const uT=UNITS[u.type];
+        const myRange=uT.range;
+        let target=null,td=999;
+        for(const e of enemies){
+          if((uT.air||false)!==(UNITS[e.u.type].air||false))continue;
+          const d=manh(x,y,e.x,e.y);
+          if(d<=myRange&&d<td){target=[e.x,e.y];td=d;}
+        }
+        if(target&&state.time>=u.attackReadyAt){
+          attackUnit(x,y,target[0],target[1]);
+          continue;
+        }
+        // chase 模式：没目标时向最近敌人移动
+        if(u.autoMode==='chase'&&state.time>=u.moveReadyAt){
+          let et=null,ed=999;
+          for(const e of enemies){
+            const d=manh(x,y,e.x,e.y);
+            if(d<ed){et=[e.x,e.y];ed=d;}
+          }
+          if(et&&ed>myRange){
+            let bestM=null,bestS=-999;
+            for(const[nx,ny]of nbrs(x,y)){
+              const nc=state.map[ny][nx];
+              if(nc.biome==='mountain'||nc.unit)continue;
+              if(nc.terrain==='water'&&!uT.naval)continue;
+              if(nc.terrain!=='water'&&uT.naval)continue;
+              if(nc.minePit>0&&!uT.naval)continue;
+              const newD=manh(nx,ny,et[0],et[1]);
+              if(-newD>bestS){bestS=-newD;bestM=[nx,ny];}
+            }
+            if(bestM)moveUnit(x,y,bestM[0],bestM[1]);
+          }
+        }
+      }
+    }
+  }
+  // 矿坑回填
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    if(c.minePit>0){
+      c._pitTimer=(c._pitTimer||0)+dt;
+      if(c._pitTimer>=120){ c._pitTimer=0; c.minePit--; }
+    }
+  }
+  // 鱼增长（每游戏分钟）
+  if(state.time-Math.floor(state.time)<dt){
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const c=state.map[y][x];
+      if(c.terrain==='water'&&c.fish<200)c.fish=Math.min(200,c.fish*1.005);
+    }
+  }
+  // 随事件
+  if(state.time-state._lastEvent>=EVENT_INTERVAL){
+    state._lastEvent=state.time;
+    const ev=RANDOM_EVENTS[Math.floor(Math.random()*RANDOM_EVENTS.length)];
+    logMsg(`【随机事件】${ev.name}：${ev.desc}`);
+    if(ev.effect==='all_food')for(const p of state.players)p.res.food=(p.res.food||0)+10;
+    if(ev.effect==='random_iron'){const p=state.players[Math.floor(Math.random()*4)];p.res.iron=(p.res.iron||0)+10;}
+    if(ev.effect==='plague'){const p=state.players[Math.floor(Math.random()*4)];for(let y=0;y<H;y++)for(let x=0;x<W;x++){const u=state.map[y][x].unit;if(u&&u.owner===p.id)u.hp=Math.max(1,u.hp-1);}}
+    if(ev.effect==='weakest_money'){const ws=state.players.filter(p=>p.alive).sort((a,b)=>a.res.money-b.res.money)[0];if(ws)ws.res.money=(ws.res.money||0)+30;}
+  }
+  // 矿刷新（30 游戏分钟尝试 3 格）
+  if(state.time-(state._lastMineRefresh||0)>=30){
+    state._lastMineRefresh=state.time;
+    for(let i=0;i<3;i++){
+      const rx=Math.floor(Math.random()*W),ry=Math.floor(Math.random()*H);
+      const c=state.map[ry][rx];
+      if(c.terrain!=='land'&&c.terrain!=='river')continue;
+      if(c.biome==='mountain')continue;
+      if(c.underground&&c.underground.length>0)continue;
+      if(c.minePit>0)continue;
+      const r=Math.random();let mt=null;
+      if(c.biome==='desert'){if(r<0.15)mt=r<0.08?'oil':'uranium';}
+      else if(c.biome==='hills'){if(r<0.20)mt='iron';else if(r<0.30)mt='carbon';}
+      else if(c.biome==='forest'){if(r<0.15)mt='carbon';}
+      else if(c.biome==='plain'||c.biome==='fertile'){if(r<0.12)mt='iron';else if(r<0.18)mt='carbon';}
+      if(mt)c.underground=[{type:mt,grade:Math.random()<0.4?'rich':(Math.random()<0.6?'normal':'poor'),amount:Math.round(200+Math.random()*500)}];
+    }
+  }
+  if(state.time-state._lastAlive>=30){state._lastAlive=state.time;checkAlive();}
+  if(!state.multiplayer&&state.time-Math.floor(state.time/60)*60<dt){
+    const tb=state.players[3];
+    if(tb.alive)for(const k in tb.tradeStock)tb.tradeStock[k]=Math.min(tb.tradeStock[k]+1,500);
+  }
+}
+
+// 检测都城（第 1 条：没了就失败）
+function checkAlive(){
+  if(state.multiplayer){
+    const joinedCount=state.players.filter(p=>p.joined).length;
+    if(joinedCount<2)return;
+  }
+  let alive=0;
+  for(const p of state.players){
+    if(!p.joined||!p.alive)continue;
+    const cap=p.capital;
+    const capCell=state.map[cap[1]][cap[0]];
+    const hasCap=capCell.building&&capCell.building.type==='capital'&&capCell.owner===p.id;
+    if(!hasCap){
+      p.alive=false;
+      logMsg(`${p.name} 的都城失守！`);
+    }else alive++;
+  }
+  if(alive<=1&&!state.gameOver){
+    state.gameOver=true;
+    const w=state.players.find(p=>p.joined&&p.alive);
+    logMsg(`游戏结束！${w?w.name+' 胜利':'无人获胜'}`);
+  }
+}
+
+function gameLoop(now){
+  if(!state){requestAnimationFrame(gameLoop);return;}
+  const dtReal=Math.max(0,Math.min((now-state.lastReal)/1000,0.5));
+  state.lastReal=now;
+  if(net.mode!=='player'&&!state.gameOver){
+    const dt=dtReal/SEC_PER_MIN;
+    state.time+=dt;
+    simulate(dt);
+  }
+  render();
+  updatePopup();
+  if(now-_lastUI>500){
+    _lastUI=now;
+    if(performance.now()-_lastInput>300)updateUI();
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+// ========== 建造 ==========
+function canBuild(x,y,type,p){
+  const c=state.map[y][x],b=BUILDINGS[type];
+  if(!b)return false;
+  if(b.tier==='capital')return false; // 都城不可建造
+  if(c.owner!==p)return false;
+  if(c.terrain!=='land'&&c.terrain!=='river')return false;
+  if(c.biome==='mountain')return false;
+  if(c.building)return false;
+  if(!state.players[p].unlocked.includes(type))return false;
+  const bio=BIOMES[c.biome];
+  if(b.needBiome&&!b.needBiome.includes(c.biome))return false;
+  if(!b.needBiome&&bio.buildable!=='all'&&!bio.buildable.includes(type))return false;
+  if(bio.needClear&&!c.cleared)return false;
+  if(b.needWater){
+    let hw=false;
+    for(const[nx,ny]of nbrs(x,y)){
+      const nc=state.map[ny][nx];
+      if(nc.terrain==='water'||nc.biome==='river'||nc.biome==='water'){hw=true;break;}
+    }
+    if(!hw)return false;
+  }
+  if(b.needMineral){
+    if(!c.discovered||!c.underground)return false;
+    if(Array.isArray(b.needMineral)&&!c.underground.some(m=>b.needMineral.includes(m.type)))return false;
+  }
+  // 矿坑限制
+  if(c.minePit>0){
+    if(!b.needMinePit)return false;
+  }else if(b.needMinePit){
+    return false;
+  }
+  for(const k in b.cost)if((state.players[p].res[k]||0)<b.cost[k])return false;
+  return true;
+}
+function getBuildFailReason(x,y,type,p){
+  const c=state.map[y][x],b=BUILDINGS[type];
+  if(!b)return'未知建筑';
+  if(b.tier==='capital')return'都城不可建造';
+  if(c.owner!==p)return'不是你的领土';
+  if(c.terrain!=='land'&&c.terrain!=='river')return'海洋/水面不能建造';
+  if(c.biome==='mountain')return'山地不能建造';
+  if(c.building)return'已有建筑';
+  if(!state.players[p].unlocked.includes(type))return'未解锁该图纸（先在研究所研究）';
+  const bio=BIOMES[c.biome];
+  if(b.needBiome&&!b.needBiome.includes(c.biome))return`需要地形：${b.needBiome.map(k=>BIOMES[k].name).join('/')}`;
+  if(!b.needBiome&&bio.buildable!=='all'&&!bio.buildable.includes(type))return`${bio.name}不能建${b.name}`;
+  if(bio.needClear&&!c.cleared)return'荒地需先开荒';
+  if(b.needWater){
+    let hw=false;
+    for(const[nx,ny]of nbrs(x,y)){
+      const nc=state.map[ny][nx];
+      if(nc.terrain==='water'||nc.biome==='river'||nc.biome==='water'){hw=true;break;}
+    }
+    if(!hw)return'需要临水';
+  }
+  if(b.needMineral){
+    if(!c.discovered||!c.underground)return'需要先探明地下矿';
+    if(Array.isArray(b.needMineral)&&!c.underground.some(m=>b.needMineral.includes(m.type)))return`需要地下有：${b.needMineral.map(k=>MINERALS[k].name).join('/')}`;
+  }
+  if(c.minePit>0&&!b.needMinePit)return'矿坑上只能建矿机/防空洞';
+  if(b.needMinePit&&c.minePit<=0)return'需要矿坑';
+  for(const k in b.cost)if((state.players[p].res[k]||0)<b.cost[k])return`资源不足：${Object.entries(b.cost).map(([k,v])=>`${RES_NAMES[k]||k}${v}`).join(' ')}`;
+  return'未知原因';
+}
+function doBuild(x,y,type,p){
+  if(net.mode==='player'){netSend({type:'build',x,y,b:type,p});return;}
+  const c=state.map[y][x],b=BUILDINGS[type];
+  for(const k in b.cost)state.players[p].res[k]-=b.cost[k];
+  c.building={type,progress:0};
+  logMsg(`${state.players[p].name} 开始建造 ${b.name}`);
+}
+function canAfford(type,p){
+  const b=BUILDINGS[type];if(!b)return false;
+  for(const k in b.cost)if((state.players[p].res[k]||0)<b.cost[k])return false;
+  return true;
+}
+function findBuildSpot(type,p){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(canBuild(x,y,type,p))return[x,y];
+  return null;
+}
+function canClear(x,y,p){
+  const c=state.map[y][x];
+  if(c.owner!==p)return false;
+  if(c.biome!=='wasteland')return false;
+  if(c.cleared)return false;
+  const cost=BIOMES.wasteland.clearCost;
+  for(const k in cost)if((state.players[p].res[k]||0)<cost[k])return false;
+  return true;
+}
+function doClear(x,y,p){
+  if(net.mode==='player'){netSend({type:'clear',x,y,p});return;}
+  const c=state.map[y][x];
+  if(!canClear(x,y,p))return;
+  const cost=BIOMES.wasteland.clearCost;
+  for(const k in cost)state.players[p].res[k]-=cost[k];
+  c.cleared=true;c.biome='plain';
+  logMsg(`${state.players[p].name} 开荒 (${x},${y}) → 普通地形`);
+}
+
+// ========== 单位 ==========
+function findSpawnSpot(type,p){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    if(c.owner!==p||!c.building||c.building.progress<1||c.unit)continue;
+    if(c.building.type!=='arsenal')continue;
+    if(c.building.produces&&c.building.produces.includes(type)){
+      if(UNITS[type].naval&&c.terrain!=='land')continue;
+      return[x,y];
+    }
+  }
+  return null;
+}
+function canProduce(type,p){
+  const u=UNITS[type];if(!u)return false;
+  for(const k in u.cost)if((state.players[p].res[k]||0)<u.cost[k])return false;
+  return findSpawnSpot(type,p)!==null;
+}
+function createUnit(type, ownerId){
+  const u=UNITS[type];
+  const pl=state.players[ownerId];
+  const extra={tank:{reflect:0.1},artillery:{dmgCap:30},fighter:{lifesteal:0.2},bomber:{dmgCap:50}}[type]||{};
+  return {type,owner:ownerId,level:1,exp:0,maxExp:20,hp:u.hp,maxHp:u.hp,
+    shield:0,maxShield:0,
+    reflect:extra.reflect||0,dmgCap:extra.dmgCap||0,lifesteal:extra.lifesteal||0,
+    autoMode:(pl&&pl.isAI)?'manual':'guard',
+    progress:0,moveReadyAt:state.time+u.produceTime,attackReadyAt:state.time+u.produceTime,
+    upgrading:null,foodOk:true,statuses:[]};
+}
+function doProduce(type,p){
+  if(net.mode==='player'){netSend({type:'produce',unit:type,p});return false;}
+  const u=UNITS[type],spot=findSpawnSpot(type,p);
+  if(!spot)return false;
+  for(const k in u.cost)state.players[p].res[k]-=u.cost[k];
+  const[x,y]=spot;
+  state.map[y][x].unit=createUnit(type,p);
+  logMsg(`${state.players[p].name} 开始生产 ${u.name}`);
+  return true;
+}
+
+// ========== 战斗 ==========
+function computeDamage(atk,def,defCell){
+  const aU=UNITS[atk.type],dU=UNITS[def.type];
+  let dmg=aU.atk+(atk.level-1)*2;
+  let defVal=dU.def+(def.level-1)*1+defCell.def+(BIOMES[defCell.biome].defBonus||0);
+  if(defCell.building&&BUILDINGS[defCell.building.type].defBonus)defVal+=BUILDINGS[defCell.building.type].defBonus;
+  dmg+=state.players[atk.owner].skills.mil;
+  defVal+=state.players[def.owner].skills.mil;
+  if(atk.foodOk===false)dmg=Math.max(1,Math.floor(dmg*0.5));
+  // 难度：困难/炼狱下 AI 攻击 +30
+  if((state.difficulty==='hard'||state.difficulty==='extreme')&&state.players[atk.owner]&&state.players[atk.owner].isAI)dmg+=30;
+  // 伤害上限
+  if(atk.dmgCap&&dmg>atk.dmgCap)dmg=atk.dmgCap;
+  let final=Math.max(1,Math.round(dmg-defVal*0.5));
+  // 护盾抵扣（先扣护盾，再扣血）
+  if(def.shield&&def.shield>0){
+    const absorb=Math.min(final,def.shield);
+    def.shield-=absorb;
+    final-=absorb;
+  }
+  return Math.max(0,final);
+}
+function addExp(u,amt){
+  u.exp+=amt;
+  if(u.exp>=u.maxExp&&u.level<5){
+    u.level++;u.exp=0;u.maxExp=Math.round(u.maxExp*1.5);
+    u.maxHp+=5;u.hp=Math.min(u.maxHp,u.hp+5);
+  }
+}
+function moveUnit(fx,fy,tx,ty){
+  if(net.mode==='player'){netSend({type:'move',fx,fy,tx,ty,p:state.viewing});return false;}
+  const u=state.map[fy][fx].unit;
+  if(!u||u.progress<1||u.upgrading)return false;
+  if(state.time<u.moveReadyAt)return false;
+  const uT=UNITS[u.type];
+  if(manh(fx,fy,tx,ty)>uT.move)return false;
+  const target=state.map[ty][tx];
+  if(target.biome==='mountain')return false;
+  if(target.terrain==='water'&&!uT.naval)return false;
+  if(target.terrain!=='water'&&uT.naval)return false;
+  if(target.unit)return false;
+  if(target.minePit>0&&!uT.naval)return false;
+  const oldOwner=target.owner;
+  state.map[ty][tx].unit=u;
+  state.map[fy][fx].unit=null;
+  if(oldOwner!==u.owner){
+    target.owner=u.owner;target.def=0;
+    if(oldOwner>=0)logMsg(`${state.players[u.owner].name} 占领了 ${state.players[oldOwner].name} 的 (${tx},${ty})`);
+    else logMsg(`${state.players[u.owner].name} 占领了 (${tx},${ty})`);
+    // 占领后如果能见度提升，把该格 vis 更新
+    updateVision();
+  }
+  u.moveReadyAt=state.time+uT.moveCd;
+  addExp(u,2);
+  return true;
+}
+function attackUnit(ax,ay,tx,ty){
+  if(net.mode==='player'){netSend({type:'attack',ax,ay,tx,ty,p:state.viewing});return;}
+  const a=state.map[ay][ax].unit,t=state.map[ty][tx].unit;
+  if(!a||!t||a.progress<1||t.progress<1)return;
+  if(state.time<a.attackReadyAt||a.upgrading)return;
+  const aU=UNITS[a.type],tU=UNITS[t.type];
+  if(aU.air&&!tU.air)return;
+  if(!aU.air&&tU.air)return;
+  const p=state.players[a.owner];
+  if(aU.ammo&&(p.res[aU.ammo]||0)<aU.ammoCost){logMsg(`${p.name} 弹药不足`);return;}
+  if(aU.ammo)p.res[aU.ammo]-=aU.ammoCost;
+  const dmg=computeDamage(a,t,state.map[ty][tx]);
+  if(dmg>0){t.hp-=dmg;}
+  logMsg(`${p.name} ${aU.name} 攻击 ${state.players[t.owner].name} ${tU.name} 造成 ${Math.round(dmg)} 伤害${t.shield>0?' (护盾剩余'+Math.round(t.shield)+')':''}`);
+  addExp(a,3);
+  // 反伤
+  if(t.reflect&&t.reflect>0&&dmg>0){
+    const refl=Math.max(1,Math.round(dmg*t.reflect));
+    a.hp-=refl;
+    logMsg(`${tU.name} 反伤 ${refl} 点`);
+  }
+  // 吸血
+  if(a.lifesteal&&a.lifesteal>0&&dmg>0){
+    const heal=Math.round(dmg*a.lifesteal);
+    a.hp=Math.min(a.maxHp,a.hp+heal);
+    logMsg(`${aU.name} 吸血 +${heal}`);
+  }
+  if(t.hp<=0){
+    logMsg(`${tU.name} 被摧毁！`);
+    state.map[ty][tx].unit=null;
+    p.techPoints+=1;p.xp=(p.xp||0)+2;addExp(a,5);
+    checkLevelUp(p);
+  }else{
+    const counter=computeDamage(t,a,state.map[ay][ax]);
+    a.hp-=counter;
+    if(a.hp<=0){logMsg(`${aU.name} 被摧毁！`);state.map[ay][ax].unit=null;}
+  }
+  a.attackReadyAt=state.time+aU.atkCd;
+}
+function checkLevelUp(p){
+  while((p.xp||0)>=(p.xpNext||10)){
+    p.xp-=(p.xpNext||10);
+    p.xpNext=Math.round((p.xpNext||10)*1.4);
+    p.skillPicks=p.skillPicks||[];
+    p.skillPicks.push(1);
+    logMsg(`${p.name} 升级！获得 1 次技能选择`);
+  }
+}
+
+// ========== AI ==========
+function aiThink(p){
+  if(!p.alive||state.gameOver)return;
+  for(const t of['infantry','tank','artillery','fighter','bomber'])
+    if(canProduce(t,p.id)&&Math.random()<0.4){if(doProduce(t,p.id))break;}
+  for(const b of['farm','lumber','mine','depot','mill','smelter','barracks','arsenal','lab_low','school','radar']){
+    if(canAfford(b,p.id)&&p.unlocked.includes(b)){
+      const spot=findBuildSpot(b,p.id);
+      if(spot){doBuild(spot[0],spot[1],b,p.id);break;}
+    }
+  }
+  if(!p.researching){
+    for(const key of['paper_mine','paper_mill','paper_smelter','paper_barracks','paper_arsenal','paper_radar']){
+      if(p.unlocked.includes(RESEARCH[key].unlock))continue;
+      const r=RESEARCH[key];
+      let ok=true;for(const k in r.cost)if((p.res[k]||0)<r.cost[k])ok=false;
+      if(ok){startResearch(p,key);break;}
+    }
+  }
+  const units=[];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const u=state.map[y][x].unit;
+    if(u&&u.owner===p.id&&u.progress>=1)units.push({x,y,u});
+  }
+  for(const{x,y,u}of units){
+    if(!state.map[y][x].unit)continue;
+    const uT=UNITS[u.type];
+    let bestT=null,bestD=999;
+    for(let ty=0;ty<H;ty++)for(let tx=0;tx<W;tx++){
+      const t=state.map[ty][tx].unit;
+      if(t&&t.owner!==p.id&&uT.air===UNITS[t.type].air){
+        const d=dist(x,y,tx,ty);
+        if(d<=uT.range&&d<bestD){bestT=[tx,ty];bestD=d;}
+      }
+    }
+    if(bestT&&state.time>=u.attackReadyAt){attackUnit(x,y,bestT[0],bestT[1]);continue;}
+    if(state.time<u.moveReadyAt||u.upgrading)continue;
+    let target=null,tDist=999;
+    for(let ty=0;ty<H;ty++)for(let tx=0;tx<W;tx++){
+      const t=state.map[ty][tx].unit;
+      if(t&&t.owner!==p.id){const d=dist(x,y,tx,ty);if(d<tDist){target=[tx,ty];tDist=d;}}
+    }
+    if(!target){
+      for(let ty=0;ty<H;ty+=3)for(let tx=0;tx<W;tx+=3){
+        const c=state.map[ty][tx];
+        if(c.owner!==p.id&&c.biome!=='mountain'&&c.terrain==='land'){
+          const d=dist(x,y,tx,ty);if(d<tDist){target=[tx,ty];tDist=d;}
+        }
+      }
+    }
+    let bestM=null,bestS=-999;
+    for(const[nx,ny]of nbrs(x,y)){
+      const nc=state.map[ny][nx];
+      if(nc.biome==='mountain'||nc.unit)continue;
+      if(nc.terrain==='water'&&!uT.naval)continue;
+      if(nc.terrain!=='water'&&uT.naval)continue;
+      if(nc.minePit>0&&!uT.naval)continue;
+      let s=nc.owner===-1?3:(nc.owner===p.id?1:2);
+      if(target)s-=dist(nx,ny,target[0],target[1])*0.5;
+      if(s>bestS){bestS=s;bestM=[nx,ny];}
+    }
+    if(bestM)moveUnit(x,y,bestM[0],bestM[1]);
+  }
+}
+function aiTradeBot(p){}
+
+// ========== 研究 ==========
+function startResearch(p,key){
+  if(net.mode==='player'){netSend({type:'research',key,p:state.viewing});return false;}
+  const r=RESEARCH[key];
+  if(!r)return false;
+  if(p.researching)return false;
+  if(r.unlock&&p.unlocked.includes(r.unlock))return false;
+  // 研究所检查
+  const lab=findLab(p.id);
+  if(!lab){logMsg('需要先建研究所');return false;}
+  // 研究所等级检查
+  const labTier=lab.building.type==='lab_high'?3:lab.building.type==='lab_mid'?2:1;
+  if((r.tier||1)>labTier){logMsg(`需要 ${r.tier} 级研究所`);return false;}
+  // 阶段
+  let stages;
+  if(r.stages)stages=r.stageCost.map((c,i)=>({cost:c,time:r.stageTime[i],prob:r.prob}));
+  else stages=[{cost:r.cost,time:r.time,prob:r.prob}];
+  let cost0={...stages[0].cost};
+  if(lab.building.facilities?.includes('efficiency'))for(const k in cost0)cost0[k]=Math.floor(cost0[k]*0.85);
+  for(const k in cost0)if((p.res[k]||0)<cost0[k]){logMsg('资源不足');return false;}
+  for(const k in cost0)p.res[k]-=cost0[k];
+  let tt=stages[0].time;
+  if(lab.building.facilities?.includes('speed'))tt*=0.8;
+  let fp=stages[0].prob;
+  if(lab.building.facilities?.includes('accuracy'))fp*=0.5;
+  p.researching={key,name:r.name,stages,stageIdx:0,elapsed:0,totalTime:tt,failProb:fp,investedExtra:0};
+  logMsg(`${p.name} 开始研究 ${r.name}（${stages.length}阶段）`);
+  return true;
+}
+function findLab(p){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    if(c.owner===p&&c.building&&(c.building.type==='lab_low'||c.building.type==='lab_mid'||c.building.type==='lab_high')&&c.building.progress>=1)return c;
+  }
+  return null;
+}
+function investExtra(p,amount){
+  if(net.mode==='player'){netSend({type:'invest',amount,p:state.viewing});return;}
+  if(!p.researching){logMsg('当前没有研究');return;}
+  if((p.res.money||0)<amount){logMsg('金钱不足');return;}
+  p.res.money-=amount;
+  p.researching.failProb=Math.max(0.02,p.researching.failProb*0.85);
+  p.researching.investedExtra+=amount;
+  logMsg(`${p.name} 额外投入 ${amount} 金钱，失败率降低`);
+  updateUI();
+}
+function canProspect(x,y,p){
+  const c=state.map[y][x];
+  if(c.owner!==p)return false;
+  if(c.discovered)return false;
+  if(!c.underground||c.underground.length===0)return false;
+  if(c.prospecting)return false;
+  return true;
+}
+function startProspect(x,y,p){
+  if(net.mode==='player'){netSend({type:'prospect',x,y,p});return;}
+  if(!canProspect(x,y,p))return;
+  const player=state.players[p];
+  if((player.res.money||0)<20){logMsg('金钱不足，探矿需要20金钱');return;}
+  player.res.money-=20;
+  state.map[y][x].prospecting={owner:p,progress:0,startAt:state.time};
+  logMsg(`${player.name} 开始探矿 (${x},${y})`);
+  updateUI();
+}
+function findLabWithSpace(p){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    if(c.owner===p&&c.building&&(c.building.type==='lab_low'||c.building.type==='lab_mid'||c.building.type==='lab_high')&&c.building.progress>=1){
+      const facs=c.building.facilities||[];
+      const max=(BUILDINGS[c.building.type].maxFacilities||3);
+      if(facs.length<max)return c;
+    }
+  }
+  return null;
+}
+function buyFacility(p,type){
+  if(net.mode==='player'){netSend({type:'facility',f:type,p});return false;}
+  const f=FACILITIES[type];
+  if(!f)return false;
+  const player=state.players[p];
+  if((player.res.money||0)<f.cost.money){logMsg('金钱不足');return false;}
+  const lab=findLabWithSpace(p);
+  if(!lab){logMsg('没有空位的研究所');return false;}
+  player.res.money-=f.cost.money;
+  if(!lab.building.facilities)lab.building.facilities=[];
+  lab.building.facilities.push(type);
+  logMsg(`${player.name} 在研究所安装 ${f.name}`);
+  updateUI();
+  return true;
+}
+function buySkill(p,key){
+  if(net.mode==='player'){netSend({type:'skill',key,p:state.viewing});return false;}
+  const sk=SKILLS[key];
+  const cur=p.skills[key];
+  if(cur>=sk.maxLv)return false;
+  if(!p.skillPicks||p.skillPicks.length===0){logMsg('没有技能选择次数（通过击杀/占领获得经验升级）');return false;}
+  p.skillPicks.shift();
+  p.skills[key]++;
+  logMsg(`${p.name} 选择 ${sk.name} → Lv${p.skills[key]}`);
+  return true;
+}
+function formAlliance(a,b){
+  if(net.mode==='player'){netSend({type:'alliance',target:b,p:a});return;}
+  const pa=state.players[a],pb=state.players[b];
+  if(pa.allies.includes(b))return;
+  pa.allies.push(b);pb.allies.push(a);
+  logMsg(`${pa.name} 与 ${pb.name} 结盟`);
+}
+function proposeTrade(from,to,giveRes,giveAmt,wantRes,wantAmt){
+  if(net.mode==='player'){netSend({type:'trade',from:state.viewing,to,giveRes,giveAmt,wantRes,wantAmt});return;}
+  const pf=state.players[from],pt=state.players[to];
+  if(!pf.alive||!pt.alive)return;
+  if((pf.res[giveRes]||0)<giveAmt){logMsg('你资源不足');return;}
+  if((pt.res[wantRes]||0)<wantAmt){logMsg('对方资源不足');return;}
+  pf.res[giveRes]-=giveAmt;pt.res[giveRes]=(pt.res[giveRes]||0)+giveAmt;
+  pt.res[wantRes]-=wantAmt;pf.res[wantRes]=(pf.res[wantRes]||0)+wantAmt;
+  logMsg(`${pf.name} 与 ${pt.name} 交易`);
+  updateUI();
+}
+function buyFromBot(p,res,amount,price){
+  if(net.mode==='player'){netSend({type:'buy',res,amount,price,p});return;}
+  const tb=state.players[3];
+  if(!tb.tradeStock||(tb.tradeStock[res]||0)<amount){logMsg('交易国库存不足');return;}
+  const total=amount*price;
+  if((state.players[p].res.money||0)<total){logMsg('金钱不足');return;}
+  state.players[p].res.money-=total;
+  state.players[p].res[res]=(state.players[p].res[res]||0)+amount;
+  tb.tradeStock[res]-=amount;
+  logMsg(`${state.players[p].name} 从交易国买入 ${amount} ${RES_NAMES[res]} 共 ${total} 金钱`);
+  updateUI();
+}
+
+// 卡牌使用
+function useCard(p,cardKey,tx,ty){
+  if(net.mode==='player'){netSend({type:'card',key:cardKey,tx,ty,p:state.viewing});return;}
+  const player=state.players[p];
+  const card=CARDS[cardKey];
+  if(!card)return false;
+  if(!player.hand.includes(cardKey)){logMsg('没有这张牌');return false;}
+  if(player.cp<card.cost){logMsg('指挥点不足');return false;}
+  let ok=false;
+  switch(card.effect){
+    case'supply':player.res.food=(player.res.food||0)+20;player.res.food_processed=(player.res.food_processed||0)+10;ok=true;break;
+    case'money':player.res.money=(player.res.money||0)+30;ok=true;break;
+    case'reinforce':{
+      const cap=player.capital;
+      for(const[nx,ny]of nbrs(cap[0],cap[1])){
+        const c=state.map[ny][nx];
+        if(c.owner===p&&!c.unit&&c.biome!=='mountain'&&c.minePit===0){
+          const nu=createUnit('infantry',p);
+          nu.progress=1;nu.moveReadyAt=state.time;nu.attackReadyAt=state.time;
+          c.unit=nu;
+          ok=true;break;
+        }
+      }
+      break;
+    }
+    case'fortify':
+      if(tx!==undefined&&state.map[ty][tx].owner===p){state.map[ty][tx].def=Math.min(5,state.map[ty][tx].def+2);ok=true;}
+      break;
+    case'research':
+      if(player.researching){player.researching.elapsed+=player.researching.totalTime*0.5;ok=true;}
+      break;
+    case'fire':case'ice':case'poison':case'wither':{
+      if(tx!==undefined){
+        const tu=state.map[ty][tx].unit;
+        if(tu&&tu.owner!==p){applyStatus(tu,card.effect,card.effect==='ice'?5:3);ok=true;}
+      }
+      break;
+    }
+    case'heavy':{
+      if(tx!==undefined){
+        const tu=state.map[ty][tx].unit;
+        if(tu&&tu.owner!==p){
+          tu.hp-=20;
+          logMsg(`${player.name} 重击对 ${UNITS[tu.type].name} 造成 20 伤害`);
+          if(tu.hp<=0){state.map[ty][tx].unit=null;logMsg(`${UNITS[tu.type].name} 被摧毁！`);}
+          ok=true;
+        }
+      }
+      break;
+    }
+    case'pierce':{
+      if(tx!==undefined){
+        const tu=state.map[ty][tx].unit;
+        if(tu&&tu.owner!==p){
+          tu.hp-=10; // 穿透护盾直接扣血
+          logMsg(`${player.name} 精准射击穿透护盾造成 10 伤害`);
+          if(tu.hp<=0){state.map[ty][tx].unit=null;logMsg(`${UNITS[tu.type].name} 被摧毁！`);}
+          ok=true;
+        }
+      }
+      break;
+    }
+    case'shield':{
+      if(tx!==undefined){
+        const cu=state.map[ty][tx].unit;
+        if(cu&&cu.owner===p){
+          cu.maxShield=Math.max(cu.maxShield||0,20);
+          cu.shield=Math.min(cu.maxShield,(cu.shield||0)+20);
+          logMsg(`${player.name} 给 ${UNITS[cu.type].name} 套上 20 护盾`);
+          ok=true;
+        }
+      }
+      break;
+    }
+    case'bastion':{
+      const cap2=player.capital;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        const nx=cap2[0]+dx,ny=cap2[1]+dy;
+        if(nx<0||nx>=W||ny<0||ny>=H)continue;
+        const cu=state.map[ny][nx].unit;
+        if(cu&&cu.owner===p){
+          cu.maxShield=Math.max(cu.maxShield||0,15);
+          cu.shield=Math.min(cu.maxShield,(cu.shield||0)+15);
+        }
+      }
+      logMsg(`${player.name} 展开钢铁堡垒`);
+      ok=true;break;
+    }
+    case'heal':{
+      if(tx!==undefined){
+        const cu=state.map[ty][tx].unit;
+        if(cu&&cu.owner===p){
+          const h=Math.round(cu.maxHp*0.5);
+          cu.hp=Math.min(cu.maxHp,cu.hp+h);
+          logMsg(`${player.name} 治疗 ${UNITS[cu.type].name} +${h}`);
+          ok=true;
+        }
+      }
+      break;
+    }
+    case'refresh':{
+      // 丢弃全部手牌，抽相同数量
+      const n=player.hand.length;
+      player.hand=player.hand.filter(k=>k!==cardKey);
+      for(let i=0;i<n;i++){
+        const keys=Object.keys(CARDS);
+        player.hand.push(keys[Math.floor(Math.random()*keys.length)]);
+      }
+      player.cp-=card.cost;
+      logMsg(`${player.name} 刷新了手牌`);
+      return true;
+    }
+  }
+  if(ok){
+    player.cp-=card.cost;
+    player.hand.splice(player.hand.indexOf(cardKey),1);
+    logMsg(`${player.name} 使用了 ${card.name}`);
+  }
+  return ok;
+}
+function applyStatus(unit,type,duration){
+  unit.statuses=unit.statuses||[];
+  const existing=unit.statuses.find(s=>s.type===type);
+  if(existing)existing.remaining=Math.max(existing.remaining,duration);
+  else unit.statuses.push({type,remaining:duration});
+}
+
+// ========== 渲染 ==========
+function render(){
+  const canvas=document.getElementById('canvas');
+  const wrap=document.getElementById('canvas-wrap');
+  const cw=wrap.clientWidth,ch=wrap.clientHeight;
+  if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='#050510';ctx.fillRect(0,0,cw,ch);
+  ctx.setTransform(view.zoom,0,0,view.zoom,view.panX,view.panY);
+  const viewer=state.viewing;
+  const x0=Math.max(0,Math.floor(-view.panX/view.zoom/CELL)-1);
+  const y0=Math.max(0,Math.floor(-view.panY/view.zoom/CELL)-1);
+  const x1=Math.min(W-1,Math.ceil((cw-view.panX)/view.zoom/CELL)+1);
+  const y1=Math.min(H-1,Math.ceil((ch-view.panY)/view.zoom/CELL)+1);
+  if(_staticLayer){
+    const sx0=x0*CELL,sy0=y0*CELL;
+    const sw=(x1-x0+1)*CELL,sh=(y1-y0+1)*CELL;
+    if(sw>0&&sh>0)ctx.drawImage(_staticLayer,sx0,sy0,sw,sh,sx0,sy0,sw,sh);
+  }
+  const showText=view.zoom>=0.8;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const c=state.map[y][x];
+    const px=x*CELL,py=y*CELL;
+    const v=c.vis[viewer];
+    // 地图查看模式（第 9 条）：只看地形，忽略视野和建筑
+    if(_worldMapOpen){
+      // 显式重绘地形和 biome，不画归属/建筑/单位
+      if(c.terrain==='water'){ctx.fillStyle=(x+y)%2===0?'#1a3a5c':'#1e4268';}
+      else{ctx.fillStyle='#3a3a3a';}
+      ctx.fillRect(px,py,CELL,CELL);
+      const bioColor=BIOMES[c.biome].color;
+      if(bioColor&&c.terrain!=='water'){ctx.fillStyle=bioColor;ctx.fillRect(px,py,CELL,CELL);}
+      ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=0.5;
+      ctx.strokeRect(px+0.5,py+0.5,CELL-1,CELL-1);
+      continue;
+    }
+    if(v===0){
+      ctx.fillStyle='#0a0a15';ctx.fillRect(px,py,CELL,CELL);
+      ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=0.5;
+      ctx.strokeRect(px+0.5,py+0.5,CELL-1,CELL-1);
+      continue;
+    }
+    // 归属色 + 边界（第 5 条颜色增强）
+    if(c.owner>=0){
+      const col=PLAYER_COLORS[c.owner];
+      ctx.fillStyle=col+'aa';
+      ctx.fillRect(px,py,CELL,CELL);
+      ctx.strokeStyle=col;
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      if(x===0||state.map[y][x-1].owner!==c.owner){ctx.moveTo(px,py);ctx.lineTo(px,py+CELL);}
+      if(x===W-1||state.map[y][x+1].owner!==c.owner){ctx.moveTo(px+CELL,py);ctx.lineTo(px+CELL,py+CELL);}
+      if(y===0||state.map[y-1][x].owner!==c.owner){ctx.moveTo(px,py);ctx.lineTo(px+CELL,py);}
+      if(y===H-1||state.map[y+1][x].owner!==c.owner){ctx.moveTo(px,py+CELL);ctx.lineTo(px+CELL,py+CELL);}
+      ctx.stroke();
+    }
+    // 矿坑（第 10 条）
+    if(c.minePit>0){
+      ctx.fillStyle='rgba(30,20,15,0.6)';
+      ctx.fillRect(px,py,CELL,CELL);
+      ctx.strokeStyle='#a00';
+      ctx.lineWidth=c.minePit;
+      ctx.beginPath();
+      ctx.arc(px+CELL/2,py+CELL/2,CELL/3,0,Math.PI*2);
+      ctx.stroke();
+    }
+    // 资源
+    if(c.resource){ctx.fillStyle=RES_COLORS[c.resource]||'#888';ctx.fillRect(px+2,py+2,4,4);}
+    // 已探明矿
+    if(c.discovered&&c.underground){
+      const m=c.underground[0];
+      ctx.fillStyle=MINERALS[m.type].color;
+      ctx.fillRect(px+CELL-7,py+CELL-7,5,5);
+    }
+    // 鱼（第 12 条：显示多/一般/少）
+    if(c.terrain==='water'&&c.fish>0){
+      let known=c.fishKnown[viewer];
+      if(v===2){
+        known = c.fish>100?1:(c.fish>50?2:3);
+        c.fishKnown[viewer]=known;
+      }
+      if(known===1){ctx.fillStyle='#48c';ctx.fillRect(px+2,py+2,4,4);}
+      else if(known===2){ctx.fillStyle='#68e';ctx.fillRect(px+2,py+2,3,3);}
+      else if(known===3){ctx.fillStyle='#88f';ctx.fillRect(px+2,py+2,2,2);}
+    }
+    // 建筑
+    if(c.building){
+      const b=BUILDINGS[c.building.type];
+      ctx.fillStyle=b.color;
+      if(showText){
+        ctx.font='bold 10px Consolas,monospace';
+        ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText(b.icon,px+CELL/2,py+CELL/2);
+      }else ctx.fillRect(px+CELL/2-4,py+CELL/2-4,8,8);
+      if(c.building.progress<1){
+        ctx.fillStyle='#000a';ctx.fillRect(px+2,py+2,CELL-4,3);
+        ctx.fillStyle='#4f8';ctx.fillRect(px+2,py+2,(CELL-4)*c.building.progress,3);
+      }
+    }
+    // 单位
+    if(c.unit){
+      const u=UNITS[c.unit.type];
+      if(c.unit.owner===viewer||v===2){
+        ctx.beginPath();ctx.arc(px+CELL/2,py+CELL/2,6,0,Math.PI*2);
+        ctx.fillStyle=PLAYER_COLORS[c.unit.owner];ctx.fill();
+        ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.stroke();
+        if(showText){
+          ctx.fillStyle='#fff';ctx.font='bold 9px Consolas,monospace';
+          ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.fillText(u.icon,px+CELL/2,py+CELL/2);
+        }
+        if(c.unit.level>1&&showText){
+          ctx.fillStyle='#ffd54a';ctx.font='bold 7px Consolas,monospace';
+          ctx.textAlign='right';ctx.textBaseline='top';
+          ctx.fillText('L'+c.unit.level,px+CELL-1,py+1);
+        }
+      }
+    }
+    if(sel&&sel[0]===x&&sel[1]===y){
+      ctx.strokeStyle='#fff';ctx.lineWidth=2;
+      ctx.strokeRect(px+1,py+1,CELL-2,CELL-2);
+    }
+    if(selUnit&&selMode){
+      const[ux,uy]=selUnit;
+      const u=state.map[uy][ux].unit;
+      if(u&&u.owner===viewer&&u.progress>=1&&!u.upgrading){
+        const uT=UNITS[u.type];
+        if(selMode==='move'&&manh(ux,uy,x,y)<=uT.move&&!c.unit&&c.biome!=='mountain'&&c.minePit===0&&state.time>=u.moveReadyAt){
+          ctx.fillStyle='rgba(100,255,150,0.2)';ctx.fillRect(px,py,CELL,CELL);
+        }
+        if(selMode==='attack'&&dist(ux,uy,x,y)<=uT.range&&c.unit&&c.unit.owner!==viewer&&state.time>=u.attackReadyAt){
+          ctx.fillStyle='rgba(255,100,100,0.3)';ctx.fillRect(px,py,CELL,CELL);
+        }
+      }
+    }
+  }
+}
+
+function updatePopup(){
+  const popup=document.getElementById('popup');
+  if(!selUnit){popup.style.display='none';return;}
+  const[ux,uy]=selUnit;
+  const c=state.map[uy][ux];
+  const u=c.unit;
+  if(!u||u.owner!==state.viewing||u.progress<1){popup.style.display='none';return;}
+  const uT=UNITS[u.type];
+  const canMove=!u.upgrading&&state.time>=u.moveReadyAt;
+  const canAttack=!u.upgrading&&state.time>=u.attackReadyAt;
+  const canUpgrade=!u.upgrading&&u.level<5;
+  // 内容不变就不重建 DOM，否则按钮会在点击过程中被替换掉导致点不动
+  const sig=[ux,uy,u.type,u.level,Math.round(u.hp),u.exp,u.autoMode||'',selMode||'',canMove,canAttack,canUpgrade].join('|');
+  if(popup._sig!==sig){
+  popup._sig=sig;
+  popup.innerHTML=`
+    <div style="color:#8cf;font-weight:bold;margin-bottom:3px">${uT.icon} ${uT.name} Lv${u.level} (EXP ${u.exp}/${u.maxExp})</div>
+    <div class="row"><span>HP</span><span>${Math.round(u.hp)}/${u.maxHp}</span></div>
+    <div class="row"><span>攻/防</span><span>${uT.atk+(u.level-1)*2}/${uT.def+(u.level-1)}</span></div>
+    <div class="row"><span>移/射</span><span>${uT.move}/${uT.range}</span></div>
+    <div class="row"><span>食物</span><span style="color:${u.foodOk?'#4f8':'#f55'}">${u.foodOk?'充足':'短缺'}</span></div>
+    <button id="up-move" ${canMove?'':'disabled'} class="${selMode==='move'?'active':''}">移动</button>
+    <button id="up-attack" ${canAttack?'':'disabled'} class="${selMode==='attack'?'active':''}">攻击</button>
+    <button id="up-upgrade" ${canUpgrade?'':'disabled'}>升级 (5金属+1部件)</button>
+    <button id="up-auto">模式: ${u.autoMode==='chase'?'追击':(u.autoMode==='manual'?'手动':'驻守')} (点击切换)</button>
+  `;
+  }
+  const sx=view.panX+(ux+0.5)*CELL*view.zoom;
+  const sy=view.panY+uy*CELL*view.zoom;
+  popup.style.display='block';
+  const pw=popup.offsetWidth,ph=popup.offsetHeight;
+  let left=sx-pw/2,top=sy-ph-8;
+  if(top<0)top=sy+CELL*view.zoom+4;
+  left=Math.max(4,Math.min(document.getElementById('canvas-wrap').clientWidth-pw-4,left));
+  popup.style.left=left+'px';popup.style.top=top+'px';
+  document.getElementById('up-move').onclick=(e)=>{e.stopPropagation();selMode=selMode==='move'?null:'move';updateUI();};
+  document.getElementById('up-attack').onclick=(e)=>{e.stopPropagation();selMode=selMode==='attack'?null:'attack';updateUI();};
+  document.getElementById('up-upgrade').onclick=(e)=>{e.stopPropagation();doUpgrade(ux,uy);};
+  document.getElementById('up-auto').onclick=(e)=>{
+    e.stopPropagation();
+    if(net.mode==='player'){netSend({type:'autoMode',x:ux,y:uy,p:state.viewing});return;}
+    const cur=u.autoMode||'guard';
+    u.autoMode=cur==='guard'?'chase':cur==='chase'?'manual':'guard';
+    updateUI();
+  };
+}
+function doUpgrade(x,y,p){
+  if(net.mode==='player'){netSend({type:'upgrade',x,y,p:p!==undefined?p:state.viewing});return;}
+  p=p!==undefined?p:state.viewing;
+  const u=state.map[y][x].unit;
+  if(!u||u.owner!==p||u.upgrading||u.level>=5)return;
+  const pl=state.players[p];
+  if((pl.res.metal||0)<5||(pl.res.parts||0)<1){logMsg('升级资源不足');return;}
+  pl.res.metal-=5;pl.res.parts-=1;
+  u.upgrading={targetLevel:u.level+1,progress:0,startAt:state.time,endAt:state.time+30};
+  logMsg(`开始升级 ${UNITS[u.type].name} 至 Lv${u.level+1}`);
+}
+
+function upgradeCapital(p){
+  if(net.mode==='player'){netSend({type:'capital',p:state.viewing});return;}
+  const pl=state.players[p];
+  const cap=pl.capital;
+  const capCell=state.map[cap[1]][cap[0]];
+  const curLv=capCell.building.lv||1;
+  const next=CAPITAL_LEVELS.find(l=>l.level===curLv+1);
+  if(!next)return;
+  if((pl.xp||0)<next.reqXp)return;
+  for(const k in next.cost)if((pl.res[k]||0)<next.cost[k])return;
+  for(const k in next.cost)pl.res[k]-=next.cost[k];
+  capCell.building.lv=next.level;
+  logMsg(`${pl.name} 的都城升级为 Lv${next.level} ${next.name}`);
+  updateUI();
+}
+
+// ========== UI ==========
+function updateUI(){
+  if(!state)return;
+  const vp=state.viewing;
+  const p=state.players[vp];
+  document.getElementById('time-display').textContent=formatTime(state.time);
+  document.getElementById('status').innerHTML=`<span style="color:${p.color};font-weight:bold">${p.name}</span>${p.alive?'':' (已灭)'}${p.vassalOf!==null?' (附庸)':''}`;
+  let rh='';
+  for(const k of['food','food_processed','fish','wood','iron','carbon','oil','uranium','rare','metal','parts','bullet','shell','money'])
+    rh+=`<div class="row"><span>${RES_NAMES[k]||k}</span><span>${Math.floor(p.res[k]||0)}</span></div>`;
+  rh+=`<div class="row"><span>指挥点</span><span>${Math.floor(p.cp)}/${p.cpMax}</span></div>`;
+  rh+=`<div class="row"><span>技能点/选择</span><span>${p.techPoints} / ${(p.skillPicks||[]).length}</span></div>`;
+  rh+=`<div class="row"><span>经验</span><span>${p.xp||0}/${p.xpNext||10}</span></div>`;
+  document.getElementById('res-panel').innerHTML=rh;
+  // 选中格
+  const cellPanel=document.getElementById('cell-panel');
+  if(sel){
+    const[x,y]=sel;
+    const c=state.map[y][x];
+    const v=c.vis[vp];
+    let ch=`<div class="row"><span>(${x},${y})</span><span>${c.terrain==='water'?'海洋':BIOMES[c.biome].name}</span></div>`;
+    if(v===0)ch+=`<div class="hint">未探明区域</div>`;
+    else{
+      ch+=`<div class="row"><span>归属</span><span style="color:${c.owner>=0?PLAYER_COLORS[c.owner]:'#888'}">${c.owner>=0?PLAYER_NAMES[c.owner]:'无主'}</span></div>`;
+      if(c.biome==='wasteland'&&!c.cleared){
+        if(c.owner===vp&&canClear(x,y,vp))ch+=`<button data-act="clear" data-x="${x}" data-y="${y}">开荒 (20金+10木)</button>`;
+        else ch+=`<div class="hint">荒地，需开荒才能建</div>`;
+      }
+      if(c.underground&&c.underground.length){
+        if(c.discovered){
+          const m=c.underground[0];
+          const grade={rich:'富',normal:'普通',poor:'贫'}[m.grade];
+          ch+=`<div class="row"><span>矿</span><span style="color:${MINERALS[m.type].color}">${MINERALS[m.type].name}(${grade})</span></div>`;
+        }else if(c.owner===vp){
+          if(c.prospecting)ch+=`<div class="row"><span>探矿中</span><span>${Math.floor(c.prospecting.progress*100)}%</span></div>`;
+          else if(canProspect(x,y,vp))ch+=`<button data-act="prospect" data-x="${x}" data-y="${y}">探矿 (20金·30分)</button>`;
+        }else ch+=`<div class="hint">地下有东西，未探明</div>`;
+      }
+      if(c.minePit>0){
+        const s=c.minePit===3?'大':c.minePit===2?'中':'小';
+        ch+=`<div class="row"><span>矿坑</span><span>${s}</span></div>`;
+      }
+      if(c.terrain==='water'&&c.fish>0){
+        const known=c.fishKnown[vp];
+        if(known===1)ch+=`<div class="row"><span>鱼群</span><span style="color:#48c">多</span></div>`;
+        else if(known===2)ch+=`<div class="row"><span>鱼群</span><span style="color:#68e">一般</span></div>`;
+        else if(known===3)ch+=`<div class="row"><span>鱼群</span><span style="color:#88f">少</span></div>`;
+        else ch+=`<div class="row"><span>鱼群</span><span>未知</span></div>`;
+      }
+      if(c.building){
+        const b=BUILDINGS[c.building.type];
+        const lvl=c.building.lv?` Lv${c.building.lv}`:'';
+        ch+=`<div class="row"><span>建筑</span><span>${b.name}${lvl}</span></div>`;
+        if(c.building.progress<1)ch+=`<div class="row"><span>建造</span><span>${Math.floor(c.building.progress*100)}%</span></div>`;
+        // 都城信息
+        if(c.building.type==='capital'&&c.owner===vp){
+          const pl=p;
+          const next=CAPITAL_LEVELS.find(l=>l.level===(c.building.lv||1)+1);
+          ch+=`<div class="hint">都城 Lv${c.building.lv||1}</div>`;
+          if(next){
+            const canUp=(pl.xp||0)>=next.reqXp&&Object.entries(next.cost).every(([k,v])=>(pl.res[k]||0)>=v);
+            ch+=`<button data-act="capitalUp" ${canUp?'':'disabled'}>升级 (需${next.reqXp}经验 + ${Object.entries(next.cost).map(([k,v])=>`${RES_NAMES[k]||k}${v}`).join(' ')})</button>`;
+          }else ch+=`<div class="hint">已满级</div>`;
+        }
+        if(c.building.type==='arsenal'&&c.building.progress>=1&&c.owner===vp){
+          ch+=`<div class="hint">自动生产：</div>`;
+          const prods=c.building.produces||[];
+          for(const t of prods){
+            const uT=UNITS[t];
+            if(!uT)continue;
+            const isAuto=c.building.autoProduce===t;
+            ch+=`<button data-act="autoProd" data-x="${x}" data-y="${y}" data-type="${t}" class="${isAuto?'active':''}">${uT.icon} ${uT.name}${isAuto?' ✓':''}</button>`;
+          }
+        }
+      }
+      if(c.unit&&(c.unit.owner===vp||v===2)){
+        const u=UNITS[c.unit.type];
+        ch+=`<div class="row"><span>单位</span><span>${u.name} Lv${c.unit.level}</span></div>`;
+      }
+    }
+    cellPanel.innerHTML=ch;
+  }else cellPanel.innerHTML='<div class="hint">点击格子查看</div>';
+  // 建造面板
+  let bh='';
+  for(const type in BUILDINGS){
+    const b=BUILDINGS[type];
+    if(b.tier==='capital')continue;
+    if(!p.unlocked.includes(type))continue;
+    const cost=Object.entries(b.cost).map(([k,v])=>`${RES_NAMES[k]||k}${v}`).join(' ');
+    let ok=true;for(const k in b.cost)if((p.res[k]||0)<b.cost[k])ok=false;
+    const hkLabel = BUILD_KEY_LABEL[type] ? `[${BUILD_KEY_LABEL[type]}]` : '';
+    bh+=`<button class="bld-btn${selBuild===type?' active':''}" data-build="${type}" ${ok?'':'disabled'}><span>${hkLabel} ${b.icon} ${b.name}</span><span style="color:#8a8">${cost}</span></button>`;
+  }
+  document.getElementById('build-panel').innerHTML=bh;
+  // 单位面板
+  let uh='';
+  for(const type in UNITS){
+    const u=UNITS[type];
+    const can=canProduce(type,vp);
+    const cost=Object.entries(u.cost).map(([k,v])=>`${RES_NAMES[k]||k}${v}`).join(' ');
+    uh+=`<button class="bld-btn" data-produce="${type}" ${can?'':'disabled'}><span>${u.icon} ${u.name}</span><span style="color:#8a8">${cost}</span></button>`;
+  }
+  document.getElementById('unit-panel').innerHTML=uh;
+  // 研究面板
+  let rh2='';
+  const lab=findLab(vp);
+  if(!lab)rh2+='<div class="hint">需要先建研究所才能研究</div>';
+  const labTier=lab?(lab.building.type==='lab_high'?3:lab.building.type==='lab_mid'?2:1):0;
+  if(p.researching){
+    const r=p.researching;
+    rh2+=`<div class="row"><span>${r.name}</span><span>第${r.stageIdx+1}/${r.stages.length}阶段</span></div>`;
+    rh2+=`<div class="row"><span>进度</span><span>${Math.floor((r.elapsed/r.totalTime)*100)}%</span></div>`;
+    rh2+=`<button data-act="invest">额外投入20金(降失败率)</button>`;
+  }else if(lab){
+    for(const key in RESEARCH){
+      const r=RESEARCH[key];
+      if(r.unlock&&p.unlocked.includes(r.unlock))continue;
+      const needTier=r.tier||1;
+      if(needTier>labTier)continue;
+      let stages;
+      if(r.stages)stages=r.stageCost.map((c,i)=>({cost:c,time:r.stageTime[i],prob:r.prob}));
+      else stages=[{cost:r.cost,time:r.time,prob:r.prob}];
+      const cost0=Object.entries(stages[0].cost).map(([k,v])=>`${RES_NAMES[k]||k}${v}`).join(' ');
+      let ok=true;for(const k in stages[0].cost)if((p.res[k]||0)<stages[0].cost[k])ok=false;
+      rh2+=`<button class="bld-btn" data-research="${key}" ${ok?'':'disabled'}><span>${r.name}${stages.length>1?`(${stages.length}阶段)`:''} T${needTier}</span><span style="color:#8a8">${cost0}</span></button>`;
+    }
+  }
+  document.getElementById('research-panel').innerHTML=rh2;
+  // 研究所设施
+  const facPanel=document.getElementById('facility-panel');
+  let fh='';let labFound=false;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=state.map[y][x];
+    if(c.owner===vp&&c.building&&(c.building.type==='lab_low'||c.building.type==='lab_mid'||c.building.type==='lab_high')&&c.building.progress>=1){
+      labFound=true;
+      const facs=c.building.facilities||[];
+      const max=BUILDINGS[c.building.type].maxFacilities;
+      fh+=`<div class="row"><span>${BUILDINGS[c.building.type].name} (${x},${y})</span><span>${facs.length}/${max}</span></div>`;
+      for(const f of facs)fh+=`<div class="row"><span>· ${FACILITIES[f].name}</span><span style="color:#8a8">${FACILITIES[f].effect}</span></div>`;
+    }
+  }
+  if(!labFound)fh='<div class="hint">未建研究所</div>';
+  fh+=`<div class="hint">从交易国购买设施：</div>`;
+  for(const key in FACILITIES){
+    const f=FACILITIES[key];
+    const ok=(p.res.money||0)>=f.cost.money;
+    fh+=`<button class="bld-btn" data-facility="${key}" ${ok?'':'disabled'}><span>${f.name}</span><span>${f.cost.money}金</span></button>`;
+  }
+  facPanel.innerHTML=fh;
+  // 技能（yorg.io 风格：通过经验升级获得选择）
+  let sh=`<div class="row"><span>技能选择次数</span><span>${(p.skillPicks||[]).length}</span></div>`;
+  for(const key in SKILLS){
+    const sk=SKILLS[key];
+    const cur=p.skills[key];
+    const canPick=cur<sk.maxLv&&(p.skillPicks||[]).length>0;
+    sh+=`<button class="bld-btn" data-skill="${key}" ${canPick?'':'disabled'}><span>${sk.name} Lv${cur} (${sk.desc})</span><span>1次</span></button>`;
+  }
+  document.getElementById('skills-panel').innerHTML=sh;
+  // 外交
+  let dh='';
+  for(let i=0;i<4;i++){
+    if(i===vp)continue;
+    const o=state.players[i];
+    if(!o.alive)continue;
+    const allied=p.allies.includes(i);
+    dh+=`<div class="row"><span style="color:${o.color}">${o.name}</span>
+      <button data-act="ally" data-target="${i}" ${allied?'disabled':''}>${allied?'已联盟':'联盟'}</button></div>`;
+  }
+  document.getElementById('diplomacy-panel').innerHTML=dh;
+  // 交易
+  const tradePanel=document.getElementById('trade-panel');
+  if(state.multiplayer){
+    let th='<div class="hint">玩家间交易</div>';
+    for(let i=0;i<4;i++){
+      if(i===vp||!state.players[i].alive)continue;
+      th+=`<div class="row"><span style="color:${PLAYER_COLORS[i]}">${PLAYER_NAMES[i]}</span>
+        <button data-act="trade" data-to="${i}" data-give="food" data-giveamt="20" data-want="money" data-wantamt="30">20粮→30金</button></div>`;
+    }
+    tradePanel.innerHTML=th;
+  }else{
+    let th=`<div class="hint">交易国自动供货</div>`;
+    const tb=state.players[3];
+    for(const k of['food','fish','food_processed','wood','iron','metal','parts','bullet','shell']){
+      th+=`<div class="row"><span>${RES_NAMES[k]}(${tb.tradeStock[k]||0})</span>
+        <button data-act="botbuy" data-res="${k}" data-amt="10" data-price="5">买10</button>
+        <button data-act="botbuy" data-res="${k}" data-amt="50" data-price="4">买50</button></div>`;
+    }
+    th+='<div class="hint" style="margin-top:4px">商店服务：</div>';
+    th+=`<button data-act="rest" data-cost="30">休息 (30金 全军+50%HP)</button>`;
+    th+=`<button data-act="upgradeUnit" data-cost="50">升级选中单位 (50金)</button>`;
+    th+=`<button data-act="buyCard" data-cost="40">买随机卡牌 (40金)</button>`;
+    tradePanel.innerHTML=th;
+  }
+  // 仓库
+  const whPanel=document.getElementById('warehouse-panel');
+  let wh='';
+  if(sel){
+    const[x,y]=sel;
+    const c=state.map[y][x];
+    if(c.building&&c.building.storageCap&&c.owner===vp){
+      wh+=`<div class="row"><span>仓库 (${x},${y})</span><span>容量 ${c.building.storageCap}</span></div>`;
+      for(const k of['food','food_processed','fish','wood','iron','carbon','oil','uranium','rare','metal','parts','bullet','shell','money'])
+        if((p.res[k]||0)>0)wh+=`<div class="row"><span>${RES_NAMES[k]||k}</span><span>${Math.floor(p.res[k])}</span></div>`;
+    }else wh+='<div class="hint">点击己方仓库查看</div>';
+  }else wh+='<div class="hint">点击己方仓库查看</div>';
+  whPanel.innerHTML=wh;
+  // 聊天
+  document.getElementById('chatbox').innerHTML=state.chat.slice(-30).map(m=>{
+    const from=state.players[m.from]?.name||'?';
+    if(m.channel==='pub')return `<div>[公开] <span style="color:${PLAYER_COLORS[m.from]}">${from}</span>: ${m.msg}</div>`;
+    if(m.channel==='private'){
+      if(m.from===vp||m.to===vp)return `<div>[私聊] <span style="color:${PLAYER_COLORS[m.from]}">${from}</span>→${state.players[m.to]?.name}: ${m.msg}</div>`;
+      return'';
+    }
+    return'';
+  }).join('');
+  document.getElementById('chatbox').scrollTop=99999;
+  // 日志
+  const logEl=document.getElementById('log');
+  logEl.innerHTML=state.log.slice(-30).join('<br>');
+  logEl.scrollTop=99999;
+  updatePopup();
+}
+
+// ========== 输入 ==========
+function screenToGrid(cx,cy){
+  const rect=document.getElementById('canvas').getBoundingClientRect();
+  const gx=(cx-rect.left-view.panX)/view.zoom/CELL;
+  const gy=(cy-rect.top-view.panY)/view.zoom/CELL;
+  return[Math.floor(gx),Math.floor(gy)];
+}
+function handleClick(e){
+  _lastInput=0;
+  if(!state||state.gameOver)return;
+  const[x,y]=screenToGrid(e.clientX,e.clientY);
+  if(x<0||x>=W||y<0||y>=H)return;
+  const c=state.map[y][x];
+  const vp=state.viewing;
+  if(selBuild){
+    if(canBuild(x,y,selBuild,vp)){doBuild(x,y,selBuild,vp);selBuild=null;}
+    else logMsg(`不能建造：${getBuildFailReason(x,y,selBuild,vp)}`);
+    sel=[x,y];updateUI();return;
+  }
+  if(selUnit&&selMode){
+    const[ux,uy]=selUnit;
+    const u=state.map[uy][ux].unit;
+    if(u&&u.owner===vp&&u.progress>=1){
+      if(selMode==='move'&&!c.unit&&manh(ux,uy,x,y)<=UNITS[u.type].move&&c.biome!=='mountain'&&c.minePit===0&&state.time>=u.moveReadyAt){
+        moveUnit(ux,uy,x,y);selUnit=[x,y];selMode=null;sel=[x,y];updateUI();return;
+      }
+      if(selMode==='attack'&&c.unit&&c.unit.owner!==vp&&dist(ux,uy,x,y)<=UNITS[u.type].range&&state.time>=u.attackReadyAt){
+        attackUnit(ux,uy,x,y);selUnit=null;selMode=null;sel=[x,y];updateUI();return;
+      }
+    }
+    selMode=null;
+  }
+  sel=[x,y];
+  if(c.unit&&c.unit.owner===vp&&c.unit.progress>=1)selUnit=[x,y];
+  else selUnit=null;
+  updateUI();
+}
+function setupInput(){
+  document.addEventListener('pointerdown',()=>{_lastInput=performance.now();},true);
+  document.addEventListener('pointerup',()=>{_lastInput=performance.now();},true);
+  const canvas=document.getElementById('canvas');
+  canvas.addEventListener('mousedown',(e)=>{
+    if(e.button!==0)return;
+    _mouseDown={x:e.clientX,y:e.clientY,panX:view.panX,panY:view.panY,moved:false};
+  });
+  window.addEventListener('mousemove',(e)=>{
+    if(!_mouseDown)return;
+    const dx=e.clientX-_mouseDown.x,dy=e.clientY-_mouseDown.y;
+    if(Math.hypot(dx,dy)>4)_mouseDown.moved=true;
+    if(_mouseDown.moved){view.panX=_mouseDown.panX+dx;view.panY=_mouseDown.panY+dy;}
+  });
+  window.addEventListener('mouseup',(e)=>{
+    if(!_mouseDown)return;
+    if(!_mouseDown.moved)handleClick(e);
+    _mouseDown=null;
+  });
+  canvas.addEventListener('wheel',(e)=>{
+    e.preventDefault();
+    const rect=canvas.getBoundingClientRect();
+    const mx=e.clientX-rect.left,my=e.clientY-rect.top;
+    const oldZ=view.zoom;
+    const f=e.deltaY<0?1.12:0.89;
+    const newZ=Math.max(0.25,Math.min(3,oldZ*f));
+    view.panX=mx-(mx-view.panX)*(newZ/oldZ);
+    view.panY=my-(my-view.panY)*(newZ/oldZ);
+    view.zoom=newZ;
+  },{passive:false});
+  // === 事件委托（修复按钮点击，第 2 条） ===
+  const side=document.getElementById('side');
+  side.addEventListener('click',(e)=>{
+    const btn=e.target.closest('button');
+    if(!btn||btn.disabled)return;
+    // build
+    if(btn.dataset.build){
+      selBuild=selBuild===btn.dataset.build?null:btn.dataset.build;
+      updateUI();return;
+    }
+    // produce
+    if(btn.dataset.produce){
+      doProduce(btn.dataset.produce,state.viewing);updateUI();return;
+    }
+    // research
+    if(btn.dataset.research){
+      startResearch(state.players[state.viewing],btn.dataset.research);updateUI();return;
+    }
+    // facility
+    if(btn.dataset.facility){
+      buyFacility(state.viewing,btn.dataset.facility);updateUI();return;
+    }
+    // skill
+    if(btn.dataset.skill){
+      buySkill(state.players[state.viewing],btn.dataset.skill);updateUI();return;
+    }
+    // 其他 data-act
+    const act=btn.dataset.act;
+    if(act){
+      const vp=state.viewing;
+      const p=state.players[vp];
+      if(act==='clear'){doClear(parseInt(btn.dataset.x),parseInt(btn.dataset.y),vp);updateUI();return;}
+      if(act==='prospect'){startProspect(parseInt(btn.dataset.x),parseInt(btn.dataset.y),vp);updateUI();return;}
+      if(act==='capitalUp'){upgradeCapital(vp);updateUI();return;}
+      if(act==='invest'){investExtra(state.players[vp],20);updateUI();return;}
+      if(act==='ally'){formAlliance(vp,parseInt(btn.dataset.target));updateUI();return;}
+      if(act==='trade'){
+        proposeTrade(vp,parseInt(btn.dataset.to),btn.dataset.give,parseInt(btn.dataset.giveamt),btn.dataset.want,parseInt(btn.dataset.wantamt));
+        updateUI();return;
+      }
+      if(act==='botbuy'){
+        buyFromBot(vp,btn.dataset.res,parseInt(btn.dataset.amt),parseInt(btn.dataset.price));
+        updateUI();return;
+      }
+      if(act==='rest'){
+        const cost=parseInt(btn.dataset.cost);
+        if((p.res.money||0)<cost){logMsg('金钱不足');return;}
+        p.res.money-=cost;
+        for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+          const u=state.map[y][x].unit;
+          if(u&&u.owner===vp){u.hp=Math.min(u.maxHp,u.hp+Math.round(u.maxHp*0.5));}
+        }
+        logMsg(`${p.name} 休息，全军恢复50%HP`);
+        updateUI();return;
+      }
+      if(act==='upgradeUnit'){
+        const cost=parseInt(btn.dataset.cost);
+        if(!selUnit){logMsg('先选中一个己方单位');return;}
+        const[ux,uy]=selUnit;
+        const u=state.map[uy][ux].unit;
+        if(!u||u.owner!==vp){logMsg('先选中一个己方单位');return;}
+        if((p.res.money||0)<cost){logMsg('金钱不足');return;}
+        if(u.level>=5){logMsg('已满级');return;}
+        p.res.money-=cost;
+        u.level++;u.maxHp+=5;u.hp=Math.min(u.maxHp,u.hp+5);
+        logMsg(`${p.name} 用金钱升级了 ${UNITS[u.type].name} 至 Lv${u.level}`);
+        updateUI();return;
+      }
+      if(act==='buyCard'){
+        const cost=parseInt(btn.dataset.cost);
+        if((p.res.money||0)<cost){logMsg('金钱不足');return;}
+        if(p.hand.length>=CARD_HAND_MAX){logMsg('手牌已满');return;}
+        p.res.money-=cost;
+        const keys=Object.keys(CARDS);
+        const key=keys[Math.floor(Math.random()*keys.length)];
+        p.hand.push(key);
+        logMsg(`${p.name} 买了一张 ${CARDS[key].name}`);
+        updateUI();return;
+      }
+      if(act==='autoProd'){
+        const ax=parseInt(btn.dataset.x),ay=parseInt(btn.dataset.y),at=btn.dataset.type;
+        const bc=state.map[ay][ax];
+        if(bc.owner!==vp||!bc.building||bc.building.type!=='arsenal')return;
+        bc.building.autoProduce=bc.building.autoProduce===at?null:at;
+        updateUI();return;
+      }
+    }
+  });
+  document.getElementById('chat-in').addEventListener('keydown',(e)=>{
+    if(e.key!=='Enter')return;
+    const txt=e.target.value.trim();
+    if(!txt)return;
+    const from=state.viewing;
+    if(txt.startsWith('/w ')){
+      const parts=txt.slice(3).split(' ');
+      const targetName=parts[0];const msg=parts.slice(1).join(' ');
+      const to=state.players.findIndex(p=>p.name===targetName);
+      if(to>=0&&msg)chatSend('private',from,to,msg);
+    }else chatSend('pub',from,null,txt);
+    e.target.value='';
+    updateUI();
+  });
+  document.getElementById('view-player').onchange=(e)=>{
+    if(net.mode==='player')return;
+    state.viewing=parseInt(e.target.value);
+    sel=null;selUnit=null;selMode=null;selBuild=null;
+    updateUI();
+  };
+  // 快捷键
+    window.addEventListener('keydown',(e)=>{
+    const tag = document.activeElement && document.activeElement.tagName;
+    if(tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if(!state) return;
+    const k = e.key.toLowerCase();
+
+    if(k === 'm'){
+      _worldMapOpen = !_worldMapOpen;
+      logMsg(_worldMapOpen?'地图查看：只显示地形':'返回正常视图');
+      return;
+    }
+    if(k === 'escape'){
+      e.preventDefault();
+      sel = null; selUnit = null; selMode = null; selBuild = null;
+      updateUI(); return;
+    }
+    if(k === ' '){
+      e.preventDefault();
+      resetView(); render(); return;
+    }
+    if(k==='g'&&selUnit){
+      e.preventDefault();
+      if(net.mode==='player'){netSend({type:'autoMode',x:selUnit[0],y:selUnit[1],p:state.viewing});return;}
+      const u=state.map[selUnit[1]][selUnit[0]].unit;
+      if(u&&u.owner===state.viewing){
+        const cur=u.autoMode||'guard';
+        u.autoMode=cur==='guard'?'chase':cur==='chase'?'manual':'guard';
+        updateUI();
+      }
+      return;
+    }
+    if(BUILD_HOTKEYS[k]){
+      e.preventDefault();
+      const type = BUILD_HOTKEYS[k];
+      const vp = state.viewing;
+      if(!BUILDINGS[type]) return;
+      if(!state.players[vp].unlocked.includes(type)){
+        logMsg(`${BUILDINGS[type].name} 未解锁（先在研究所研究）`);
+        return;
+      }
+      selBuild = selBuild === type ? null : type;
+      selUnit = null; selMode = null;
+      updateUI();
+      return;
+    }
+  });
+}
+
+// ========== net ==========
+function netSend(action){
+  if(net.mode==='player'){
+    fetch(net.serverUrl+'/api/action',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(action)
+    }).catch(()=>{});
+  }
+}
+function startPlayerSync(){
+  if(!net.myPlayerId)net.myPlayerId=parseInt(new URLSearchParams(location.search).get('player')||'1');
+  const name='player'+net.myPlayerId;
+  fetch(net.serverUrl+'/api/login',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name,password:'123',playerId:net.myPlayerId})
+  }).catch(()=>{});
+  netSend({type:'join',p:net.myPlayerId});
+  net._pullTimer=setInterval(()=>{
+    fetch(net.serverUrl+'/api/state')
+      .then(r=>r.json())
+      .then(data=>{
+        if(data&&data.map&&data.players){
+          state=data;
+          state.viewing=net.myPlayerId;
+          if(!state.lastReal)state.lastReal=performance.now();
+        }
+      }).catch(()=>{});
+  },800);
+}
+function startHostSync(){
+  net._pushTimer=setInterval(()=>{
+    try{
+      fetch(net.serverUrl+'/api/state',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(state)
+      }).catch(()=>{});
+    }catch(e){}
+  },500);
+  net._actionTimer=setInterval(()=>{
+    fetch(net.serverUrl+'/api/actions')
+      .then(r=>r.json())
+      .then(data=>{
+        if(data&&data.actions)for(const a of data.actions)dispatchAction(a);
+      }).catch(()=>{});
+  },300);
+}
+function dispatchAction(a){
+  const p=a.p!==undefined?a.p:0;
+  switch(a.type){
+    case'join':
+      if(a.p>=0&&a.p<state.players.length){
+        state.players[a.p].joined=true;
+        logMsg(`${state.players[a.p].name} 加入了房间`);
+      }
+      break;
+    case'build':    doBuild(a.x,a.y,a.b,p); break;
+    case'produce':  doProduce(a.unit,p); break;
+    case'move':     moveUnit(a.fx,a.fy,a.tx,a.ty); break;
+    case'attack':   attackUnit(a.ax,a.ay,a.tx,a.ty); break;
+    case'research': startResearch(state.players[p],a.key); break;
+    case'invest':   investExtra(state.players[p],a.amount); break;
+    case'skill':    buySkill(state.players[p],a.key); break;
+    case'alliance': formAlliance(p,a.target); break;
+    case'facility': buyFacility(p,a.f); break;
+    case'prospect': startProspect(a.x,a.y,p); break;
+    case'upgrade':  doUpgrade(a.x,a.y,p); break;
+    case'chat':     chatSend(a.channel,p,a.to,a.msg); break;
+    case'buy':      buyFromBot(p,a.res,a.amount,a.price); break;
+    case'clear':    doClear(a.x,a.y,p); break;
+    case'capital':  upgradeCapital(p); break;
+    case'trade':    proposeTrade(a.from,a.to,a.giveRes,a.giveAmt,a.wantRes,a.wantAmt); break;
+    case'card':     useCard(p,a.key,a.tx,a.ty); break;
+    case'autoMode':{
+      const u=state.map[a.y][a.x].unit;
+      if(u&&u.owner===a.p){
+        const cur=u.autoMode||'guard';
+        u.autoMode=cur==='guard'?'chase':cur==='chase'?'manual':'guard';
+      }
+      break;
+    }
+  }
+}
+
+// ========== 启动 ==========
+function resetView(){
+  const wrap=document.getElementById('canvas-wrap');
+  const cw=wrap.clientWidth,ch=wrap.clientHeight;
+  const mapW=W*CELL,mapH=H*CELL;
+  view.zoom=Math.min(cw/mapW,ch/mapH,1.5);
+  view.panX=(cw-mapW*view.zoom)/2;
+  view.panY=(ch-mapH*view.zoom)/2;
+}
+function newGame(){
+  const mode=document.getElementById('map-mode').value;
+  const multiplayer=(net.mode==='host');
+  initGame(mode,multiplayer);
+  const viewSel=document.getElementById('view-player');
+  if(multiplayer){
+    viewSel.style.display='none';
+    net.myPlayerId=0;state.viewing=0;
+  }else{
+    viewSel.style.display='';
+    viewSel.innerHTML=state.players.filter(p=>!p.isAI&&!p.isTradeBot)
+      .map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+    viewSel.value='0';state.viewing=0;
+  }
+  selUnit=null;selMode=null;selBuild=null;sel=null;
+  resetView();
+  updateLegend();
+  updateUI();
+  if(net.mode==='host')startHostSync();
+  startLoop();
+}
+function updateLegend(){
+  const lg=document.getElementById('legend');
+  let h='';
+  for(let i=0;i<4;i++){
+    h+=`<div class="lg-row"><span class="lg-dot" style="background:${PLAYER_COLORS[i]}"></span>${PLAYER_NAMES[i]}</div>`;
+  }
+  h+=`<div class="lg-row" style="margin-top:4px;font-size:9px">M=地图查看</div>`;
+  lg.innerHTML=h;
+}
+function showLobby(){document.getElementById('lobby').style.display='flex';}
+function hideLobby(){document.getElementById('lobby').style.display='none';}
+function startLoop(){
+  if(_loop)return;
+  _loop=true;
+  if(state)state.lastReal=performance.now();
+  requestAnimationFrame(gameLoop);
+}
+function initFromURL(){
+  const params=new URLSearchParams(location.search);
+  const mode=params.get('mode');
+  if(mode==='host'){
+    hideLobby();
+    net.mode='host';net.player=false;
+    net.serverUrl=location.origin;net.myPlayerId=0;
+    newGame();return true;
+  }
+  if(mode==='player'){
+    hideLobby();
+    net.mode='player';net.player=true;
+    net.myPlayerId=parseInt(params.get('player')||'1');
+    net.serverUrl=params.get('server')||location.origin;
+    const vp=document.getElementById('view-player');
+    if(vp)vp.style.display='none';
+    document.getElementById('btn-new').style.display='none';
+    document.getElementById('map-mode').style.display='none';
+    updateLegend();
+    startPlayerSync();startLoop();return true;
+  }
+  return false;
+}
+document.getElementById('lobby-single').onclick=()=>{
+  window._difficulty=document.getElementById('lobby-difficulty').value;
+  hideLobby();net.mode='local';net.player=false;newGame();
+};
+document.getElementById('lobby-tutorial').onclick=()=>{
+  document.getElementById('lobby').style.display='none';
+  document.getElementById('tutorial').style.display='block';
+};
+document.getElementById('lobby-host').onclick=()=>{
+  window._difficulty=document.getElementById('lobby-difficulty').value;
+  hideLobby();net.mode='host';net.player=false;
+  net.serverUrl=location.origin;net.myPlayerId=0;
+  newGame();
+  const host=location.hostname;
+  logMsg(`房间已创建。其他玩家打开：http://${host}:8080/?mode=player&player=N (N=1/2/3)`);
+};
+document.getElementById('lobby-join').onclick=()=>{
+  let addr=document.getElementById('lobby-addr').value.trim()||location.origin;
+  if(!addr.startsWith('http'))addr='http://'+addr;
+  const slot=parseInt(document.getElementById('lobby-slot').value)||1;
+  hideLobby();net.mode='player';net.player=true;
+  net.serverUrl=addr;net.myPlayerId=slot;
+  const vp=document.getElementById('view-player');
+  if(vp)vp.style.display='none';
+  document.getElementById('btn-new').style.display='none';
+  document.getElementById('map-mode').style.display='none';
+  updateLegend();
+  startPlayerSync();startLoop();
+};
+document.getElementById('btn-new').onclick=newGame;
+document.getElementById('btn-center').onclick=()=>{resetView();render();};
+document.getElementById('btn-map').onclick=()=>{_worldMapOpen=!_worldMapOpen;logMsg(_worldMapOpen?'地图查看':'返回正常');};
+document.getElementById('map-mode').onchange=newGame;
+setupInput();
+if(!initFromURL())showLobby();
+</script>
+</body>
+</html>
